@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ClipboardCheck, Download, ListChecks, Monitor, Search, Smartphone, Tablet, X } from 'lucide-react';
+import { ClipboardCheck, Download, ListChecks, Monitor, Presentation, Search, Smartphone, Tablet, X } from 'lucide-react';
 import { normalizeUrl } from '@/lib/urls';
-import type { DiscoveredPage } from '@/lib/types';
+import type { DiscoveredPage, PageResult } from '@/lib/types';
+import { runTests } from '@/lib/runner';
 import type { ChecklistGroup, CheckLevel } from '@/lib/audit/checklist';
 
 /**
@@ -12,7 +13,7 @@ import type { ChecklistGroup, CheckLevel } from '@/lib/audit/checklist';
  * While hidden, the checklist text is never loaded in the browser.
  */
 const SHOW_CHECKLIST = process.env.NEXT_PUBLIC_SHOW_CHECKLIST === 'true';
-import { auditExcelBlob, buildRows, deviceText, type PageMeta } from '@/lib/audit/report';
+import { auditExcelBlob, buildRows, deviceText, pagesExcelBlob, type PageMeta } from '@/lib/audit/report';
 import { AUDIT_DEVICES, DEVICE_ORDER, DUMMY_FORM, type AuditCallResult, type AuditDevice, type AuditFinding, type AuditOptions, type AuditRow, type FormValues } from '@/lib/audit/types';
 import { Alert, Button, Card, Input, PanelHeader, cn, downloadBlob } from './ui';
 
@@ -119,6 +120,55 @@ export default function AuditTest() {
   const [rows, setRows] = useState<AuditRow[] | null>(null);
   const [failures, setFailures] = useState<string[]>([]);
   const [tab, setTab] = useState<'defect' | 'suggestion'>('defect');
+  const [ran, setRan] = useState({ defects: true, suggestions: true });
+  const [audited, setAudited] = useState<{ pages: { url: string; name: string }[]; devices: AuditDevice[] }>({ pages: [], devices: [] });
+  const [includeSpeed, setIncludeSpeed] = useState(false);
+  const [pptBusy, setPptBusy] = useState('');
+  const speedRef = useRef<PageResult[] | null>(null); // page speed results reused for repeat downloads
+
+  /** Runs Page Speed once for the audited pages (when ticked) and reuses it for both reports. */
+  async function getSpeed(): Promise<PageResult[] | undefined> {
+    if (!includeSpeed) return undefined;
+    if (!speedRef.current) {
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
+      setPptBusy(`Testing page speed… 0 of ${audited.pages.length}`);
+      speedRef.current = await runTests(audited.pages, {
+        signal: ctrl.signal,
+        onUpdate: (ps) => setPptBusy(`Testing page speed… ${ps.filter((p) => !['pending', 'running'].includes(p.status)).length} of ${ps.length}`),
+      });
+      if (!speedRef.current.some((p) => p.mobile || p.desktop)) setError('Page speed could not be tested (check the Google PageSpeed API key). The report was created without page speed.');
+    }
+    return speedRef.current;
+  }
+
+  async function downloadExcel() {
+    if (!rows) return;
+    try {
+      const speed = await getSpeed();
+      setPptBusy('Creating Excel…');
+      downloadBlob(await auditExcelBlob(rows, homepage, ran, speed), `website-audit-${new URL(homepage).hostname}.xlsx`);
+    } catch (e) {
+      setError(`The Excel could not be created: ${(e as Error).message}`);
+    } finally {
+      setPptBusy('');
+    }
+  }
+
+  async function downloadPpt() {
+    if (!rows) return;
+    try {
+      const speed = await getSpeed();
+      setPptBusy('Creating PPT…');
+      const { auditPptBlob } = await import('@/lib/audit/ppt');
+      const blob = await auditPptBlob({ site: homepage, rows, devices: audited.devices, pages: audited.pages, ran, speed, date: new Date() });
+      downloadBlob(blob, `website-health-report-${new URL(homepage).hostname}.pptx`);
+    } catch (e) {
+      setError(`The PPT could not be created: ${(e as Error).message}`);
+    } finally {
+      setPptBusy('');
+    }
+  }
   const [view, setView] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -201,10 +251,13 @@ export default function AuditTest() {
       }
     };
     await Promise.all([worker(), worker()]);
+    setRan({ defects: options.ui || options.functional, suggestions: options.suggestions });
+    setAudited({ pages: list.map((p) => ({ url: p.url, name: p.name })), devices: devs });
+    speedRef.current = null;
     setRows(buildRows(findings, metas, list.map((p) => p.url)));
     setFailures(errs);
     setRunning(false);
-    setTab('defect');
+    setTab(options.ui || options.functional ? 'defect' : 'suggestion');
   }
 
   function clear() {
@@ -283,6 +336,14 @@ export default function AuditTest() {
                 </Button>
                 <Button variant="secondary" className="px-3! py-1.5! text-xs" disabled={running} onClick={() => setSelected(new Set())}>
                   Clear
+                </Button>
+                <Button
+                  variant="secondary"
+                  className="px-3! py-1.5! text-xs"
+                  icon={<Download className="h-3.5 w-3.5" />}
+                  onClick={async () => downloadBlob(await pagesExcelBlob(pages, selected, homepage), `pages-${new URL(homepage).hostname}.xlsx`)}
+                >
+                  Download list
                 </Button>
               </div>
               <div className="grid max-h-64 gap-1 overflow-y-auto rounded-lg border border-slate-200 p-2 sm:grid-cols-2">
@@ -404,14 +465,26 @@ export default function AuditTest() {
             <div>
               <h2 className="text-lg font-bold text-slate-900">Audit Results</h2>
               <p className="text-xs text-slate-500">
-                {count('defect')} defects (P1: {count('defect', 'P1')}, P2: {count('defect', 'P2')}, P3: {count('defect', 'P3')}) · {count('suggestion')} suggestions
+                {[
+                  ran.defects && `${count('defect')} defects (P1: ${count('defect', 'P1')}, P2: ${count('defect', 'P2')}, P3: ${count('defect', 'P3')})`,
+                  ran.suggestions && `${count('suggestion')} suggestions`,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
               </p>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button variant="secondary" onClick={clear}>
                 New Audit
               </Button>
-              <Button icon={<Download className="h-4 w-4" />} onClick={async () => downloadBlob(await auditExcelBlob(rows, homepage), `website-audit-${new URL(homepage).hostname}.xlsx`)}>
+              <label className="flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50/70 px-3 py-2 text-xs font-medium text-slate-700">
+                <input type="checkbox" checked={includeSpeed} onChange={() => setIncludeSpeed(!includeSpeed)} disabled={!!pptBusy} /> Include Page Speed in reports
+              </label>
+              {pptBusy && <span className="text-xs font-medium text-sky-700">{pptBusy}</span>}
+              <Button variant="secondary" icon={<Presentation className="h-4 w-4" />} loading={!!pptBusy} onClick={downloadPpt}>
+                Download PPT
+              </Button>
+              <Button icon={<Download className="h-4 w-4" />} disabled={!!pptBusy} onClick={downloadExcel}>
                 Download Excel
               </Button>
             </div>
@@ -425,7 +498,7 @@ export default function AuditTest() {
             </div>
           )}
           <div className="mt-4 flex gap-2 border-b border-slate-200">
-            {(['defect', 'suggestion'] as const).map((k) => (
+            {(['defect', 'suggestion'] as const).filter((k) => (k === 'defect' ? ran.defects : ran.suggestions)).map((k) => (
               <button key={k} type="button" onClick={() => setTab(k)} className={cn('-mb-px border-b-2 px-3 py-2 text-sm font-semibold', tab === k ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500')}>
                 {k === 'defect' ? `Functional & UI (${count('defect')})` : `Suggestions (${count('suggestion')})`}
               </button>

@@ -19,6 +19,7 @@
     "lucide-react": "^1.69.0",
     "next": "^16.4.5",
     "playwright-core": "^1.65.1",
+    "pptxgenjs": "^4.0.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "server-only": "^0.0.1"

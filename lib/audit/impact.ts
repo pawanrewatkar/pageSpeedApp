@@ -1,0 +1,51 @@
+// Plain-English business impact and recommended fix for each audit check (used in the PPT report).
+
+const I: Record<string, [impact: string, fix: string]> = {
+  'h-scroll': ['Pages feel broken on phones; visitors may leave before reading or buying.', 'Find the element wider than the screen and limit its width (max-width: 100%, overflow handling) for small screens.'],
+  'broken-img': ['Missing images make the site look unfinished and reduce trust and conversions.', 'Re-upload or fix the image file paths and check the images load on all devices.'],
+  'no-alt': ['Blind users cannot understand the images and search engines lose image context (SEO).', 'Add short, descriptive alt text to every meaningful image.'],
+  'stretched-img': ['Distorted visuals look unprofessional and make products less appealing.', 'Keep the original aspect ratio (object-fit: cover/contain) or upload correctly sized images.'],
+  'lowres-img': ['Blurry images lower perceived quality, especially on large screens.', 'Upload higher-resolution images (at least the displayed size, ideally 2× for retina).'],
+  contrast: ['Text is hard to read for many users and fails accessibility standards (WCAG), which can create legal risk.', 'Darken the text or lighten the background until the contrast ratio is at least 4.5:1.'],
+  'no-h1': ['Search engines and screen readers cannot identify the main topic of the page (SEO impact).', 'Add one H1 heading that describes the page content.'],
+  'multi-h1': ['Confuses search engines about the main topic of the page.', 'Keep one H1 per page and change the other headings to H2/H3.'],
+  'skip-heading': ['Page structure is unclear for screen readers and search engines.', 'Use headings in order (H1 → H2 → H3) without skipping levels.'],
+  'empty-heading': ['Screen readers announce empty headings, which confuses users.', 'Remove empty heading tags or add meaningful text.'],
+  'many-fonts': ['Too many fonts make the brand look inconsistent and slow the page down.', 'Limit the site to one or two font families.'],
+  'small-text': ['Users struggle to read on phones and may zoom or leave.', 'Use at least 14px body text (12px minimum for small labels) on mobile.'],
+  'tap-small': ['Users tap the wrong link or button on phones, causing frustration.', 'Make buttons and links at least 24×24px (ideally 44×44px) with enough spacing.'],
+  'fixed-overlap': ['Important links are hidden and cannot be clicked, blocking navigation.', 'Add bottom spacing to the footer or reposition the floating element so it does not cover content.'],
+  'broken-link': ['Visitors hit dead ends, lose trust and leave; broken links also hurt SEO.', 'Update the link to the correct URL or remove it.'],
+  'menu-broken': ['Mobile users cannot reach other pages — a major loss of traffic and sales.', 'Fix the menu toggle script so the navigation opens when tapped.'],
+  'menu-no-close': ['Users get stuck in the menu and cannot see the page.', 'Make the close icon and Escape key close the menu.'],
+  'js-error': ['Features such as sliders, menus, filters or cart buttons may stop working.', 'Ask the developer to fix the JavaScript error shown in the browser console.'],
+  'load-failed': ['Visitors see an error instead of the page — lost traffic and trust.', 'Check the server, URL and hosting for this page and fix the error.'],
+  'form-empty': ['Users are not told which fields are required, causing failed or incomplete enquiries.', 'Add required-field validation with clear error messages.'],
+  'form-empty-accepted': ['Empty or spam submissions reach the business inbox.', 'Validate required fields before the form can be submitted.'],
+  'form-invalid-email': ['Wrong email addresses are collected, so the business cannot reply — lost leads.', 'Validate the email format and show “Please enter a valid email address”.'],
+  'form-no-confirmation': ['Users do not know if their enquiry was sent; they may resubmit or give up — lost leads.', 'Show a clear success / thank-you message after submission.'],
+  'form-error': ['Customers cannot contact the business or subscribe — direct loss of leads.', 'Fix the form submission (server, email settings or integration) and re-test.'],
+  'form-success-contrast': ['Users may not notice that their submission succeeded.', 'Show the success message in green with readable contrast.'],
+  'form-captcha': ['The form could not be tested automatically; its behaviour is unverified.', 'Test this form manually on Desktop and Mobile.'],
+  'font-inconsistent': ['Inconsistent heading sizes make the site look unpolished.', 'Use the same font size for each heading level across all pages.'],
+  'logo-small': ['A small logo weakens brand recognition.', 'Increase the logo size and make it clearly visible in the header.'],
+  'powered-by': ['Platform branding makes the site look less professional.', 'Remove the “Powered by” text from the footer.'],
+  'banner-tall': ['Key content and calls-to-action are pushed below the first screen.', 'Reduce the banner height so it fits within the first screen.'],
+  'no-cta': ['Visitors are not guided to the next step, reducing engagement and sales.', 'Add a clear call-to-action button (e.g. “Shop Now”) on the first screen.'],
+  'no-search': ['Visitors cannot quickly find what they need and may leave.', 'Add a visible search icon or bar in the header.'],
+  'no-newsletter': ['Missed opportunity to build a returning audience.', 'Add a simple newsletter signup, for example in the footer.'],
+  'no-favicon': ['The site is harder to recognise in browser tabs and bookmarks.', 'Add a favicon with the brand icon.'],
+  'no-social': ['Fewer ways for visitors to follow and trust the brand.', 'Add social media icons in the footer.'],
+  'no-trust': ['Visitors may hesitate to buy without shipping / returns information.', 'Show short trust points (free shipping, easy returns, secure payment) near the top.'],
+  'no-back-top': ['Long pages are tiring to navigate on mobile.', 'Add a “Back to top” button on long pages.'],
+  'no-sticky': ['Menu, search and cart are out of reach after scrolling.', 'Make the header sticky.'],
+  'no-reviews': ['Without social proof, visitors are less likely to buy.', 'Show star ratings and customer reviews on product pages.'],
+  'no-related': ['Missed cross-selling opportunity.', 'Add a “You May Also Like” section on product pages.'],
+  'atc-fold': ['Mobile buyers must scroll to find Add to Cart, lowering conversions.', 'Add a sticky Add to Cart bar on mobile or move the button higher.'],
+  'atc-beside': ['Wasted space and a less clear buying area.', 'Place the Add to Cart button beside the quantity box.'],
+};
+
+export function impactOf(check: string): { impact: string; fix: string } {
+  const [impact, fix] = I[check] || ['Affects the user experience of the website.', 'Review and fix this issue with the developer.'];
+  return { impact, fix };
+}

@@ -203,6 +203,7 @@ export function describe(i: RawIssue, ctx: { pageUrl: string; pageName: string; 
   if (!t) return null;
   const page = (ctx.pageName || 'this').replace(/\s*page$/i, '') || 'Home';
   return {
+    check: i.check,
     key: `${i.check}|${SITE_WIDE.has(i.check) ? 'site' : ctx.pageUrl}|${i.data.href ?? i.data.area ?? i.data.formName ?? ''}`,
     kind: t.kind,
     type: t.type,

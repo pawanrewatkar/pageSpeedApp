@@ -1,5 +1,6 @@
 import { describe } from './describe';
 import { AUDIT_DEVICES, DEVICE_ORDER, type AuditDevice, type AuditFinding, type AuditRow } from './types';
+import type { PageResult } from '@/lib/types';
 
 const RANK = { P1: 0, P2: 1, P3: 2 } as const;
 
@@ -29,7 +30,7 @@ export function buildRows(findings: AuditFinding[], metas: PageMeta[], pageOrder
   for (const f of all) {
     let row = map.get(f.key);
     if (!row) {
-      row = { id: '', kind: f.kind, type: f.type, module: f.module, description: f.description, priority: f.priority, pageUrl: f.pageUrl, pageName: f.pageName, devices: [], shots: [] };
+      row = { id: '', check: f.check, kind: f.kind, type: f.type, module: f.module, description: f.description, priority: f.priority, pageUrl: f.pageUrl, pageName: f.pageName, devices: [], shots: [] };
       map.set(f.key, row);
     }
     if (!(pagesOf.get(f.key) || pagesOf.set(f.key, []).get(f.key)!).some((p) => p.url === f.pageUrl)) pagesOf.get(f.key)!.push({ url: f.pageUrl, name: f.pageName });
@@ -68,7 +69,9 @@ const PRIORITY_FILL: Record<string, string> = { P1: 'FFFF0000', P2: 'FFFFFF00', 
 const SHOT_HEIGHT = 380; // px in the Screenshots tab
 
 /** Builds the audit Excel in the user's format: Functional & UI, Suggestions, Screenshots. */
-export async function auditExcelBlob(rows: AuditRow[], site: string): Promise<Blob> {
+/** Builds the audit Excel. Only the tabs for the audits that were run are included. */
+export async function auditExcelBlob(allRows: AuditRow[], site: string, include = { defects: true, suggestions: true }, speed?: PageResult[]): Promise<Blob> {
+  const rows = allRows.filter((r) => (r.kind === "defect" ? include.defects : include.suggestions));
   const ExcelJS = (await import('exceljs')).default;
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Website Health Analyzer – Website Audit';
@@ -87,8 +90,9 @@ export async function auditExcelBlob(rows: AuditRow[], site: string): Promise<Bl
     h.height = 22;
     return ws;
   };
-  const fui = sheet('Functional & UI', ['Defect ID', 'Page URL', 'Description', 'Evidence', 'Device', 'Browser', 'UI/Functional', 'Priority'], [10, 33, 72, 30, 19, 13, 14, 10]);
-  const sug = sheet('Suggestions', ['Sr. No.', 'Page/Module', 'Suggestions', 'Screenshot', 'Priority'], [9, 22, 64, 30, 10]);
+  const fui = include.defects && sheet('Functional & UI', ['Defect ID', 'Page URL', 'Description', 'Evidence', 'Device', 'Browser', 'UI/Functional', 'Priority'], [10, 33, 72, 30, 19, 13, 14, 10]);
+  const sug = include.suggestions && sheet('Suggestions', ['Sr. No.', 'Page/Module', 'Suggestions', 'Screenshot', 'Priority'], [9, 22, 64, 30, 10]);
+  if (speed?.some((p) => p.mobile || p.desktop)) performanceSheet(wb.addWorksheet('Performance'), speed);
   const shotsWs = sheet('Screenshots', ['Ref', 'Issue ID', 'Page URL', 'Device', 'Screenshot', 'Back'], [16, 10, 36, 10, 75, 16]);
 
   // Screenshot rows first, so issue rows can link to them.
@@ -128,11 +132,80 @@ export async function auditExcelBlob(rows: AuditRow[], site: string): Promise<Bl
     const l = row.getCell(linkCol);
     if (typeof l.value === 'object') l.font = { color: { argb: 'FF1155CC' }, underline: true };
   };
-  for (const r of defects) style(fui.addRow([r.id, r.pageUrl, r.description, evidence(r), deviceText(r), 'Chrome', r.type, r.priority]), 8, 4);
-  for (const r of suggestions) style(sug.addRow([r.id, r.module, `${r.description}\n\n${r.pageUrl}`, evidence(r), r.priority]), 5, 4);
-  if (!defects.length) fui.addRow(['', site, 'No UI or functional defects were found by the automated checks.']);
-  if (!suggestions.length) sug.addRow(['', '', 'No suggestions were found by the automated checks.']);
+  if (fui) for (const r of defects) style(fui.addRow([r.id, r.pageUrl, r.description, evidence(r), deviceText(r), 'Chrome', r.type, r.priority]), 8, 4);
+  if (sug) for (const r of suggestions) style(sug.addRow([r.id, r.module, `${r.description}\n\n${r.pageUrl}`, evidence(r), r.priority]), 5, 4);
+  if (fui && !defects.length) fui.addRow(['', site, 'No UI or functional defects were found by the automated checks.']);
+  if (sug && !suggestions.length) sug.addRow(['', '', 'No suggestions were found by the automated checks.']);
 
   const buf = await wb.xlsx.writeBuffer();
   return new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+
+/** Excel list of all found pages (name, URL, type, selected). */
+export async function pagesExcelBlob(pages: { url: string; name: string; pageType: string }[], selected: Set<string>, site: string): Promise<Blob> {
+  const ExcelJS = (await import('exceljs')).default;
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Website Health Analyzer';
+  const ws = wb.addWorksheet('Pages', { views: [{ state: 'frozen', ySplit: 1 }] });
+  ws.columns = [{ width: 8 }, { width: 40 }, { width: 70 }, { width: 14 }, { width: 12 }];
+  const h = ws.addRow(['Sr. No.', 'Page Name', 'Page URL', 'Page Type', 'Selected']);
+  h.eachCell((c) => {
+    c.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: GREEN } };
+  });
+  pages.forEach((p, i) => {
+    const row = ws.addRow([i + 1, p.name, { text: p.url, hyperlink: p.url }, p.pageType[0].toUpperCase() + p.pageType.slice(1), selected.has(p.url) ? 'Yes' : 'No']);
+    row.getCell(3).font = { color: { argb: 'FF1155CC' }, underline: true };
+  });
+  ws.addRow([]);
+  ws.addRow(['', `Website: ${site}`, `Total pages found: ${pages.length}`]);
+  const buf = await wb.xlsx.writeBuffer();
+  return new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+
+const SPEED_FILL = (s: number | null | undefined) => (s == null ? 'FFD9D9D9' : s >= 90 ? 'FF00FF00' : s >= 50 ? 'FFFBBC04' : 'FFFF0000');
+const STATUS_TEXT: Record<string, [string, string]> = { pass: ['Pass', 'FF15803D'], warning: ['Warning', 'FFB45309'], fail: ['Fail', 'FFDC2626'], na: ['N/A', 'FF64748B'] };
+const BLOCK_FILL = ['FF00FFFF', 'FFA4C2F4', 'FFA2C4C9', 'FFD9D2E9', 'FFFCE5CD'];
+
+/** "Performance" tab in the user's sheet layout: one block per page, Mobile + Desktop metrics, Speed score. */
+function performanceSheet(ws: import('exceljs').Worksheet, speed: PageResult[]) {
+  ws.columns = [{ width: 11 }, { width: 34 }, { width: 16 }, { width: 15 }, { width: 11 }, { width: 12 }];
+  const grey = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FFF3F3F3' } };
+  speed.filter((p) => p.mobile || p.desktop).forEach((p, i) => {
+    const color = BLOCK_FILL[i % BLOCK_FILL.length];
+    const title = ws.addRow([p.name]);
+    ws.mergeCells(title.number, 1, title.number, 5);
+    title.getCell(1).value = { text: `${p.name} – ${p.url}`, hyperlink: p.url };
+    title.getCell(6).value = 'Speed';
+    [1, 6].forEach((c) => {
+      title.getCell(c).font = { bold: true };
+      title.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: color } };
+      title.getCell(c).alignment = { horizontal: 'center' };
+    });
+    for (const device of ['mobile', 'desktop'] as const) {
+      const r = p[device];
+      const head = ws.addRow(['Device', 'Metric', 'Observed Value', 'Expected Value', 'Status']);
+      head.eachCell((c) => ((c.font = { bold: true }), (c.fill = grey)));
+      if (!r) {
+        ws.addRow([device === 'mobile' ? 'Mobile' : 'Desktop', p.errors[device] || 'Test failed']);
+        continue;
+      }
+      const first = head.number + 1;
+      for (const m of r.metrics) {
+        const [label, argb] = STATUS_TEXT[m.status];
+        const row = ws.addRow([device === 'mobile' ? 'Mobile' : 'Desktop', `${m.short} (${m.label})`, m.observed, m.expected, label]);
+        row.eachCell((c) => (c.fill = grey));
+        row.getCell(3).font = { bold: true };
+        row.getCell(5).font = { bold: true, color: { argb } };
+      }
+      ws.mergeCells(first, 6, first + r.metrics.length - 1, 6);
+      const score = ws.getCell(first, 6);
+      score.value = r.score ?? 'N/A';
+      score.font = { bold: true, size: 14 };
+      score.alignment = { horizontal: 'center', vertical: 'middle' };
+      score.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: SPEED_FILL(r.score) } };
+    }
+    ws.addRow([]);
+    ws.addRow([]);
+  });
 }

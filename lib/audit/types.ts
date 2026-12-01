@@ -59,6 +59,8 @@ export interface AuditRequest {
 }
 
 export interface AuditFinding {
+  /** Check id, e.g. 'contrast' (used for impact / fix text). */
+  check: string;
   /** Same key on different devices = same issue (merged into one row). */
   key: string;
   kind: 'defect' | 'suggestion';
@@ -82,6 +84,7 @@ export interface AuditCallResult {
 /** One report row: an issue merged across devices. */
 export interface AuditRow {
   id: string;
+  check: string;
   kind: 'defect' | 'suggestion';
   type: AuditFinding['type'];
   module: string;

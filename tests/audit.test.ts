@@ -32,4 +32,27 @@ d('website audit report', () => {
     expect(JSON.stringify(fui.getCell('D2').value)).toContain("#'Screenshots'!A2");
     expect(wb.getWorksheet('Screenshots')!.getImages()).toHaveLength(3);
   });
+
+  it('includes only the tabs for the audits that were run', async () => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await (await auditExcelBlob(rows, 'https://shop.com/', { defects: true, suggestions: false })).arrayBuffer());
+    expect(wb.worksheets.map((w) => w.name)).toEqual(['Functional & UI', 'Screenshots']);
+    expect(wb.getWorksheet('Screenshots')!.getImages()).toHaveLength(2);
+  });
+});
+
+d('performance tab', () => {
+  it('adds a Performance tab in the sheet layout when page speed is included', async () => {
+    const { parsePsiResponse } = await import('@/lib/psi-parse');
+    const { psiResponse } = await import('./fixtures');
+    const url = 'https://shop.com/';
+    const speed = [{ url, name: 'Homepage', id: '0', status: 'done' as const, errors: {}, mobile: parsePsiResponse(psiResponse(url), url, 'mobile', ''), desktop: parsePsiResponse(psiResponse(url), url, 'desktop', '') }];
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await (await auditExcelBlob([], url, { defects: true, suggestions: false }, speed)).arrayBuffer());
+    expect(wb.worksheets.map((w) => w.name)).toEqual(['Functional & UI', 'Performance', 'Screenshots']);
+    const ws = wb.getWorksheet('Performance')!;
+    expect(ws.getCell('F1').value).toBe('Speed');
+    expect((ws.getRow(2).values as string[]).slice(1, 6)).toEqual(['Device', 'Metric', 'Observed Value', 'Expected Value', 'Status']);
+    expect(ws.getCell('F3').value).toBe(42);
+  });
 });
