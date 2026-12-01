@@ -222,7 +222,9 @@ export default function AuditTest() {
     if (!u) return setError('Please enter a valid page URL.');
     if (homepage && new URL(u).hostname.replace(/^www\./, '') !== new URL(homepage).hostname.replace(/^www\./, '')) return setError('The page must be on the same website.');
     setError('');
-    if (!pages.some((p) => p.url === u)) setPages([...pages, { url: u, name: new URL(u).pathname.replace(/\/$/, '').split('/').pop()?.replace(/[-_]/g, ' ') || 'Page', pageType: 'other' }]);
+    const isRoot = new URL(u).pathname.replace(/\/+$/, '') === '';
+    if (!pages.some((p) => p.url === u))
+      setPages([...pages, { url: u, name: isRoot ? 'Homepage' : new URL(u).pathname.replace(/\/$/, '').split('/').pop()?.replace(/[-_]/g, ' ') || 'Page', pageType: isRoot ? 'homepage' : 'other' }]);
     setSelected(new Set([...selected, u]));
     setExtra('');
   }

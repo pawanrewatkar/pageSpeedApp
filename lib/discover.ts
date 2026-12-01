@@ -337,6 +337,7 @@ export async function discoverPages(inputUrl: string, opts: DiscoveryOptions = {
   };
   const addOne = (raw: string, fromHomepage: boolean, text: string) => {
     if (!sameSite(raw)) return;
+    if (/\{\{|\}\}|%7B%7B|%7D%7D|\$\{/i.test(raw)) return; // template placeholders like {{url}}, not real pages
     const u = new URL(raw);
     if (u.search) return; // query-string URLs are usually filters/search results
     u.hash = '';
