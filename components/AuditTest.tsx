@@ -277,7 +277,7 @@ export default function AuditTest() {
     setRunning(false);
     setTab(options.ui || options.functional ? 'defect' : 'suggestion');
     // Save to "Recent audits" (this browser only).
-    if (!controller.signal.aborted) {
+    if (!controller.signal.aborted && errs.length < tasks.length) {
       const rec: SavedAudit = {
         id: `${nowMs()}`,
         savedAt: new Date().toISOString(),

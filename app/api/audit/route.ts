@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { assertPublicHost } from '@/lib/discover';
 import { normalizeUrl } from '@/lib/urls';
-import { runAudit } from '@/lib/audit/run';
 import { AUDIT_DEVICES, type AuditDevice, type AuditRequest } from '@/lib/audit/types';
 
 export const maxDuration = 60;
@@ -29,10 +28,12 @@ export async function POST(request: Request) {
     checkLinks: !!b.checkLinks,
   };
   try {
+    // Loaded lazily so a browser start-up / packaging problem is reported instead of crashing the route.
+    const { runAudit } = await import('@/lib/audit/run');
     return NextResponse.json(await runAudit(req));
   } catch (e) {
     console.error('[audit]', e);
     const msg = (e as Error).message || '';
-    return NextResponse.json({ error: /Chrome|Edge|CHROME_PATH/.test(msg) ? msg : 'The audit could not run for this page. Please try again.' }, { status: 500 });
+    return NextResponse.json({ error: `The audit browser could not start on the server: ${msg.split('\n')[0].slice(0, 300)}` }, { status: 500 });
   }
 }
