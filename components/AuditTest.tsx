@@ -1,10 +1,11 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ClipboardCheck, Download, ListChecks, Monitor, Presentation, Search, Smartphone, Tablet, X } from 'lucide-react';
+import { ClipboardCheck, Download, FileSpreadsheet, Gauge, History, ListChecks, Loader2, Monitor, Presentation, RotateCcw, Search, Smartphone, Tablet, Trash2, X } from 'lucide-react';
 import { normalizeUrl } from '@/lib/urls';
 import type { DiscoveredPage, PageResult } from '@/lib/types';
 import { runTests } from '@/lib/runner';
+import { clearAudits, deleteAudit, listAudits, MAX_SAVED_AUDITS, saveAudit, type SavedAudit } from '@/lib/audit/history';
 import type { ChecklistGroup, CheckLevel } from '@/lib/audit/checklist';
 
 /**
@@ -71,6 +72,9 @@ const Legend = () => (
   </p>
 );
 
+/** Current time in ms (kept outside the component for the React compiler). */
+const nowMs = () => Date.now();
+
 /** About 40 s per check, 2 checks in parallel. */
 function estimate(checks: number): string {
   const min = Math.max(1, Math.round((checks * 40) / 2 / 60));
@@ -89,7 +93,7 @@ async function call(body: object, signal: AbortSignal): Promise<AuditCallResult>
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) return data;
-      if (res.status < 500 || attempt >= 1) return { findings: [], error: data.error || `Error ${res.status}` };
+      if (res.status < 500 || attempt >= 1) return { findings: [], error: data.error || (res.status >= 500 ? `Server error ${res.status} – the audit browser could not start or timed out on the server` : `Error ${res.status}`) };
     } catch (e) {
       if (signal.aborted) throw e;
       if (attempt >= 1) return { findings: [], error: 'The audit request timed out.' };
@@ -125,6 +129,13 @@ export default function AuditTest() {
   const [includeSpeed, setIncludeSpeed] = useState(false);
   const [pptBusy, setPptBusy] = useState('');
   const speedRef = useRef<PageResult[] | null>(null); // page speed results reused for repeat downloads
+  const savedRef = useRef<SavedAudit | null>(null); // the audit currently shown (as saved in this browser)
+  const [history, setHistory] = useState<SavedAudit[]>([]);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const refreshHistory = () => listAudits().then(setHistory).catch(() => setHistory([]));
+  useEffect(() => {
+    refreshHistory();
+  }, []);
 
   /** Runs Page Speed once for the audited pages (when ticked) and reuses it for both reports. */
   async function getSpeed(): Promise<PageResult[] | undefined> {
@@ -138,6 +149,12 @@ export default function AuditTest() {
         onUpdate: (ps) => setPptBusy(`Testing page speed… ${ps.filter((p) => !['pending', 'running'].includes(p.status)).length} of ${ps.length}`),
       });
       if (!speedRef.current.some((p) => p.mobile || p.desktop)) setError('Page speed could not be tested (check the Google PageSpeed API key). The report was created without page speed.');
+      else if (savedRef.current) {
+        // Keep the speed results with the saved audit, so re-downloads need no new tests.
+        savedRef.current = { ...savedRef.current, speed: speedRef.current };
+        await saveAudit(savedRef.current).catch(() => {});
+        refreshHistory();
+      }
     }
     return speedRef.current;
   }
@@ -212,7 +229,7 @@ export default function AuditTest() {
 
   const formValues = (): FormValues => manual
     ? { name: form.name || DUMMY_FORM.name, email: form.email || DUMMY_FORM.email, phone: form.phone || DUMMY_FORM.phone, message: form.message || DUMMY_FORM.message }
-    : { ...DUMMY_FORM, email: DUMMY_FORM.email.replace('@', `+${Date.now().toString(36)}@`) };
+    : { ...DUMMY_FORM, email: DUMMY_FORM.email.replace('@', `+${nowMs().toString(36)}@`) };
 
   async function start() {
     const list = pages.filter((p) => selected.has(p.url));
@@ -254,10 +271,45 @@ export default function AuditTest() {
     setRan({ defects: options.ui || options.functional, suggestions: options.suggestions });
     setAudited({ pages: list.map((p) => ({ url: p.url, name: p.name })), devices: devs });
     speedRef.current = null;
-    setRows(buildRows(findings, metas, list.map((p) => p.url)));
+    const built = buildRows(findings, metas, list.map((p) => p.url));
+    setRows(built);
     setFailures(errs);
     setRunning(false);
     setTab(options.ui || options.functional ? 'defect' : 'suggestion');
+    // Save to "Recent audits" (this browser only).
+    if (!controller.signal.aborted) {
+      const rec: SavedAudit = {
+        id: `${nowMs()}`,
+        savedAt: new Date().toISOString(),
+        homepage,
+        pages: list.map((p) => ({ url: p.url, name: p.name })),
+        devices: devs,
+        ran: { defects: options.ui || options.functional, suggestions: options.suggestions },
+        rows: built,
+      };
+      savedRef.current = rec;
+      setOpenId(rec.id);
+      await saveAudit(rec).catch(() => {});
+      refreshHistory();
+    }
+  }
+
+  /** Re-opens a saved audit: results, screenshots and saved page speed come back without re-testing. */
+  function openSaved(a: SavedAudit) {
+    abortRef.current?.abort();
+    savedRef.current = a;
+    setOpenId(a.id);
+    speedRef.current = a.speed ?? null;
+    setHomepage(a.homepage);
+    setUrl(a.homepage);
+    setAudited({ pages: a.pages, devices: a.devices });
+    setRan(a.ran);
+    setIncludeSpeed(!!a.speed);
+    setRows(a.rows);
+    setFailures([]);
+    setRunning(false);
+    setTab(a.ran.defects ? 'defect' : 'suggestion');
+    setTimeout(() => document.getElementById('audit-results')?.scrollIntoView({ behavior: 'smooth' }), 50);
   }
 
   function clear() {
@@ -459,8 +511,66 @@ export default function AuditTest() {
         )}
       </Card>
 
-      {rows && (
+      {history.length > 0 && (
         <Card>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
+                <History className="h-4 w-4 text-violet-500" /> Recent audits
+              </h2>
+              <p className="text-xs text-slate-500">Last {MAX_SAVED_AUDITS} audits saved in this browser only. Open one to see the results and download the reports again.</p>
+            </div>
+            <button
+              type="button"
+              className="text-xs font-semibold text-slate-500 hover:text-red-600"
+              onClick={async () => {
+                if (!confirm('Delete all saved audits from this browser?')) return;
+                await clearAudits().catch(() => {});
+                refreshHistory();
+              }}
+            >
+              Clear all
+            </button>
+          </div>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {history.map((a) => {
+              const d = a.rows.filter((r) => r.kind === 'defect');
+              const p1 = d.filter((r) => r.priority === 'P1').length;
+              const active = openId === a.id && !!rows;
+              return (
+                <div key={a.id} className={cn('flex items-start gap-3 rounded-xl border p-3 transition', active ? 'border-violet-300 bg-violet-50/70' : 'border-slate-200 bg-white hover:border-violet-200 hover:shadow-sm')}>
+                  <button type="button" className="min-w-0 flex-1 text-left" onClick={() => openSaved(a)} disabled={running}>
+                    <p className="truncate text-sm font-semibold text-slate-900">{new URL(a.homepage).hostname}</p>
+                    <p className="text-xs text-slate-500">
+                      {new Date(a.savedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · {a.pages.length} page(s)
+                    </p>
+                    <p className="mt-1 flex flex-wrap gap-1 text-[11px] font-semibold">
+                      {a.ran.defects && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-700">{d.length} defects</span>}
+                      {p1 > 0 && <span className="rounded bg-red-100 px-1.5 py-0.5 text-red-700">{p1} P1</span>}
+                      {a.ran.suggestions && <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-emerald-700">{a.rows.length - d.length} suggestions</span>}
+                      {a.speed && <span className="rounded bg-sky-100 px-1.5 py-0.5 text-sky-700">+ speed</span>}
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Delete saved audit"
+                    className="text-slate-400 hover:text-red-600"
+                    onClick={async () => {
+                      await deleteAudit(a.id).catch(() => {});
+                      refreshHistory();
+                    }}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
+
+      {rows && (
+        <Card className="scroll-mt-4" id="audit-results">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-lg font-bold text-slate-900">Audit Results</h2>
@@ -473,20 +583,33 @@ export default function AuditTest() {
                   .join(' · ')}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button variant="secondary" onClick={clear}>
-                New Audit
-              </Button>
-              <label className="flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50/70 px-3 py-2 text-xs font-medium text-slate-700">
-                <input type="checkbox" checked={includeSpeed} onChange={() => setIncludeSpeed(!includeSpeed)} disabled={!!pptBusy} /> Include Page Speed in reports
-              </label>
-              {pptBusy && <span className="text-xs font-medium text-sky-700">{pptBusy}</span>}
-              <Button variant="secondary" icon={<Presentation className="h-4 w-4" />} loading={!!pptBusy} onClick={downloadPpt}>
-                Download PPT
-              </Button>
-              <Button icon={<Download className="h-4 w-4" />} disabled={!!pptBusy} onClick={downloadExcel}>
-                Download Excel
-              </Button>
+          </div>
+          {/* Toolbar: all actions on one line, same height. */}
+          <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-slate-50/70 p-2">
+            <button type="button" onClick={clear} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm transition hover:-translate-y-0.5 hover:shadow">
+              <RotateCcw className="h-4 w-4 text-slate-500" /> New Audit
+            </button>
+            <label
+              className={cn(
+                'inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border px-4 text-sm font-semibold shadow-sm transition',
+                includeSpeed ? 'border-sky-300 bg-sky-100 text-sky-800' : 'border-slate-200 bg-white text-slate-600 hover:border-sky-200',
+              )}
+            >
+              <input type="checkbox" className="accent-sky-600" checked={includeSpeed} onChange={() => setIncludeSpeed(!includeSpeed)} disabled={!!pptBusy} />
+              <Gauge className="h-4 w-4 text-sky-600" /> Include Page Speed
+            </label>
+            {pptBusy && (
+              <span className="inline-flex h-10 items-center gap-2 px-2 text-xs font-medium text-sky-700">
+                <Loader2 className="h-4 w-4 animate-spin" /> {pptBusy}
+              </span>
+            )}
+            <div className="ml-auto flex flex-wrap gap-2">
+              <button type="button" onClick={downloadPpt} disabled={!!pptBusy} className="inline-flex h-10 items-center gap-2 rounded-xl bg-gradient-to-r from-orange-400 to-pink-500 px-4 text-sm font-semibold text-white shadow-md shadow-orange-200 transition hover:-translate-y-0.5 hover:shadow-lg disabled:opacity-50">
+                <Presentation className="h-4 w-4" /> Download PPT
+              </button>
+              <button type="button" onClick={downloadExcel} disabled={!!pptBusy} className="inline-flex h-10 items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-4 text-sm font-semibold text-white shadow-md shadow-emerald-200 transition hover:-translate-y-0.5 hover:shadow-lg disabled:opacity-50">
+                <FileSpreadsheet className="h-4 w-4" /> Download Excel
+              </button>
             </div>
           </div>
           {failures.length > 0 && (

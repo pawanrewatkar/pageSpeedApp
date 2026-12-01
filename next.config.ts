@@ -6,6 +6,8 @@ const nextConfig: NextConfig = {
   turbopack: { root: process.cwd() },
   // Headless Chrome packages used by the Website Audit must not be bundled.
   serverExternalPackages: ['@sparticuz/chromium', 'playwright-core'],
+  // The serverless Chromium binary is read from disk at runtime, so Vercel must be told to upload it.
+  outputFileTracingIncludes: { '/api/audit': ['./node_modules/@sparticuz/chromium/bin/**'] },
 };
 
 export default nextConfig;
