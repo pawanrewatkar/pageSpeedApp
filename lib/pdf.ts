@@ -281,7 +281,7 @@ export function buildPdfReport(run: TestRun): jsPDF {
   for (let i = 1; i <= total; i++) {
     doc.setPage(i);
     doc.setFont('helvetica', 'bold').setFontSize(9).setTextColor(...NAVY);
-    doc.text('PageSpeed Analyzer', MARGIN, 30);
+    doc.text('Website Health Analyzer', MARGIN, 30);
     doc.setFont('helvetica', 'normal').setTextColor(...GREY);
     doc.text('Website PageSpeed Performance Report', pageW - MARGIN, 30, { align: 'right' });
     doc.setDrawColor(210, 210, 210).line(MARGIN, 38, pageW - MARGIN, 38);

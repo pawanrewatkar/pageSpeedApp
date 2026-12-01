@@ -9,7 +9,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Enter the website homepage URL.' }, { status: 400 });
   }
   try {
-    return NextResponse.json(await discoverPages(body.url));
+    const source = ['main', 'sitemap'].includes(body.source) ? body.source : 'mixed';
+    const limit = Number.isFinite(body.limit) ? Number(body.limit) : undefined;
+    return NextResponse.json(await discoverPages(body.url, { source, limit }));
   } catch (e) {
     if (e instanceof DiscoveryError) return NextResponse.json({ error: e.message }, { status: 422 });
     console.error('[discover]', e);

@@ -1,4 +1,4 @@
-# PageSpeed Analyzer
+# Website Health Analyzer
 
 A lightweight, one-page dashboard that tests websites with the **Google PageSpeed Insights API v5** (Lighthouse) on **Mobile and Desktop**, shows the full results in the browser, and lets you download client-ready **Excel** and **PDF** reports.
 

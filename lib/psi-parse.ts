@@ -55,7 +55,7 @@ export function parsePsiResponse(data: any, url: string, device: Device, evidenc
   return {
     device,
     score,
-    metrics: evaluateAll(numeric),
+    metrics: evaluateAll(numeric, device),
     audits: failing,
     evidenceUrl: evidence,
     fetchTime: lr.fetchTime || data?.analysisUTCTimestamp || new Date().toISOString(),

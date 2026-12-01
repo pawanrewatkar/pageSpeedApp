@@ -227,7 +227,7 @@ const DETAIL_WIDTHS = [26, 34, 16, 16, 26];
 
 export async function buildExcelReport(run: TestRun): Promise<ExcelJS.Workbook> {
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'PageSpeed Analyzer';
+  wb.creator = 'Website Health Analyzer';
   wb.created = new Date(run.startedAt);
   const summary = wb.addWorksheet('Summary');
 

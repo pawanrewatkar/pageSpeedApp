@@ -16,15 +16,16 @@ export interface MetricConfig {
   /** Value <= pass is Pass, <= warn is Warning, above is Fail (in display units). */
   pass: number;
   warn: number;
+  /** Stricter Desktop thresholds (pass/warn). Mobile uses pass/warn above. */
+  desktop: { pass: number; warn: number };
 }
 
-// Same thresholds are used for Mobile and Desktop.
 export const METRICS: MetricConfig[] = [
-  { id: 'first-contentful-paint', short: 'FCP', label: 'First Contentful Paint', unit: 's', pass: 1.8, warn: 3.0 },
-  { id: 'largest-contentful-paint', short: 'LCP', label: 'Largest Contentful Paint', unit: 's', pass: 2.5, warn: 4.0 },
-  { id: 'total-blocking-time', short: 'TBT', label: 'Total Blocking Time', unit: 'ms', pass: 200, warn: 600 },
-  { id: 'cumulative-layout-shift', short: 'CLS', label: 'Cumulative Layout Shift', unit: '', pass: 0.1, warn: 0.25 },
-  { id: 'speed-index', short: 'SI', label: 'Speed Index', unit: 's', pass: 3.4, warn: 5.8 },
+  { id: 'first-contentful-paint', short: 'FCP', label: 'First Contentful Paint', unit: 's', pass: 1.8, warn: 3.0, desktop: { pass: 0.9, warn: 1.6 } },
+  { id: 'largest-contentful-paint', short: 'LCP', label: 'Largest Contentful Paint', unit: 's', pass: 2.5, warn: 4.0, desktop: { pass: 1.2, warn: 2.4 } },
+  { id: 'total-blocking-time', short: 'TBT', label: 'Total Blocking Time', unit: 'ms', pass: 200, warn: 600, desktop: { pass: 150, warn: 350 } },
+  { id: 'cumulative-layout-shift', short: 'CLS', label: 'Cumulative Layout Shift', unit: '', pass: 0.1, warn: 0.25, desktop: { pass: 0.1, warn: 0.25 } },
+  { id: 'speed-index', short: 'SI', label: 'Speed Index', unit: 's', pass: 4.3, warn: 5.8, desktop: { pass: 1.3, warn: 2.3 } },
 ];
 
 /** Lighthouse performance score bands (0-49 poor, 50-89 needs improvement, 90-100 good). */

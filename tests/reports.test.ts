@@ -84,7 +84,7 @@ describe('Excel report', () => {
     site.eachRow((r) => values.push(r.values ? (r.values as unknown[]).slice(1).map((v) => (typeof v === 'object' && v ? (v as { text?: string }).text : v)).join('|') : ''));
     expect(values).toContain('Device|Metric|Observed Value|Expected Value|Status'); // no Evidence Link column
     expect(values).toContain('Mobile|Largest Contentful Paint (LCP)|4.8 s|≤ 2.5 s|Fail');
-    expect(values).toContain('Desktop|Largest Contentful Paint (LCP)|1.2 s|≤ 2.5 s|Pass');
+    expect(values).toContain('Desktop|Largest Contentful Paint (LCP)|1.2 s|≤ 1.2 s|Pass');
     expect(values.some((v) => v.includes('PageSpeed') || v.includes('pagespeed.web.dev'))).toBe(false);
   });
 

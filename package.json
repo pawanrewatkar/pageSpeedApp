@@ -2,7 +2,7 @@
   "name": "pagespeed-analyzer",
   "version": "1.0.0",
   "private": true,
-  "description": "PageSpeed Analyzer - single, bulk and whole-website Google PageSpeed testing with Excel and PDF reports",
+  "description": "Website Health Analyzer - page speed, website audit (UI, functional, suggestions), single, bulk and whole-website Google PageSpeed testing with Excel and PDF reports",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -12,11 +12,13 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@sparticuz/chromium": "^158.0.0",
     "exceljs": "^4.4.0",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.9",
     "lucide-react": "^1.69.0",
     "next": "^16.4.5",
+    "playwright-core": "^1.65.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "server-only": "^0.0.1"

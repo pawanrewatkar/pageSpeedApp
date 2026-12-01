@@ -1,4 +1,4 @@
-# PageSpeed Analyzer: Project Memory
+# Website Health Analyzer: Project Memory
 
 A summary of how this project was built and the decisions made along the way, so anyone (or any AI assistant) picking up the project knows the context.
 
@@ -8,7 +8,7 @@ _Last updated: 5 Nov 2026_
 
 ## 1. What the app is
 
-**PageSpeed Analyzer** is a one-page web dashboard that tests websites with the **Google PageSpeed Insights API v5** (Lighthouse) on **Mobile and Desktop**. It shows the results on screen, then lets you download **Excel** and **PDF** reports.
+**Website Health Analyzer** (formerly PageSpeed Analyzer) is a one-page web dashboard that tests websites with the **Google PageSpeed Insights API v5** (Lighthouse) on **Mobile and Desktop**. It shows the results on screen, then lets you download **Excel** and **PDF** reports.
 
 Three testing modes:
 

@@ -37,7 +37,7 @@ describe('metric thresholds', () => {
   });
 
   it('shows expected values with units', () => {
-    expect(METRICS.map((m) => evaluateMetric(m, 0).expected)).toEqual(['≤ 1.8 s', '≤ 2.5 s', '≤ 200 ms', '≤ 0.1', '≤ 3.4 s']);
+    expect(METRICS.map((m) => evaluateMetric(m, 0).expected)).toEqual(['≤ 1.8 s', '≤ 2.5 s', '≤ 200 ms', '≤ 0.1', '≤ 4.3 s']);
   });
 });
 
@@ -57,7 +57,7 @@ describe('parsePsiResponse', () => {
       ['LCP', '4.8 s', 'fail'],
       ['TBT', '350 ms', 'warning'],
       ['CLS', '0.020', 'pass'],
-      ['SI', '3.9 s', 'warning'],
+      ['SI', '3.9 s', 'pass'],
     ]);
   });
 

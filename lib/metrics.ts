@@ -41,8 +41,13 @@ export function evaluateMetric(cfg: MetricConfig, raw: number | null | undefined
   return { ...base, value, observed: formatValue(cfg, value), status };
 }
 
-export function evaluateAll(numeric: Partial<Record<string, number | null | undefined>>): Metric[] {
-  return METRICS.map((cfg) => evaluateMetric(cfg, numeric[cfg.id]));
+/** Returns the config with the thresholds for the given device. */
+export function forDevice(cfg: MetricConfig, device: 'mobile' | 'desktop' = 'mobile'): MetricConfig {
+  return device === 'desktop' ? { ...cfg, ...cfg.desktop } : cfg;
+}
+
+export function evaluateAll(numeric: Partial<Record<string, number | null | undefined>>, device: 'mobile' | 'desktop' = 'mobile'): Metric[] {
+  return METRICS.map((cfg) => evaluateMetric(forDevice(cfg, device), numeric[cfg.id]));
 }
 
 export function scoreBand(score: number | null | undefined): ScoreBand {

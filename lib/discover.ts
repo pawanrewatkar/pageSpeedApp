@@ -208,7 +208,7 @@ export function selectPages(candidates: Candidate[], limit = LIMITS.maxDiscovere
 
 // ---------------------------------------------------------------- safe network access (SSRF protection)
 
-async function assertPublicHost(hostname: string): Promise<void> {
+export async function assertPublicHost(hostname: string): Promise<void> {
   const { lookup } = await import('node:dns/promises');
   const addrs = await lookup(hostname.replace(/^\[|\]$/g, ''), { all: true }).catch(() => {
     throw new DiscoveryError(`Could not resolve ${hostname}. Check the website address.`);
@@ -279,7 +279,16 @@ export interface DiscoveryResult {
   notes: string[];
 }
 
-export async function discoverPages(inputUrl: string): Promise<DiscoveryResult> {
+export interface DiscoveryOptions {
+  /** 'mixed' (Page Speed default): homepage links + sitemap. 'main': header/footer/homepage links + links on inner pages. 'sitemap': sitemap pages. */
+  source?: 'mixed' | 'main' | 'sitemap';
+  /** Max pages returned (capped at 500). */
+  limit?: number;
+}
+
+export async function discoverPages(inputUrl: string, opts: DiscoveryOptions = {}): Promise<DiscoveryResult> {
+  const source = opts.source ?? 'mixed';
+  const limit = Math.min(Math.max(opts.limit ?? LIMITS.maxDiscoveredPages, 1), 500);
   const start = normalizeUrl(inputUrl);
   if (!start) throw new DiscoveryError('Enter a valid public website URL, for example https://example.com');
   const deadline = Date.now() + LIMITS.crawlBudgetMs;
@@ -345,7 +354,7 @@ export async function discoverPages(inputUrl: string): Promise<DiscoveryResult> 
 
   // 3. Internal homepage links
   let homepageLinks = 0;
-  if (home.status < 400 && allowed(home.url)) {
+  if (home.status < 400 && allowed(home.url) && source !== 'sitemap') {
     const links = extractLinks(home.text, home.url).filter((l) => sameSite(l.url));
     homepageLinks = links.length;
     for (const l of links) addCandidate(l.url, true, l.text);
@@ -353,12 +362,24 @@ export async function discoverPages(inputUrl: string): Promise<DiscoveryResult> 
     notes.push(`Homepage returned HTTP ${home.status}.`);
   }
 
+  // 3b. Main pages: also follow links found on the inner pages linked from the homepage.
+  if (source === 'main') {
+    const inner = [...candidates.values()].filter((c) => c.type !== 'homepage').sort(compareRank).slice(0, 12);
+    for (let i = 0; i < inner.length && Date.now() < deadline - 3000; i += 4) {
+      const results = await Promise.allSettled(inner.slice(i, i + 4).map((c) => safeFetch(c.url, deadline)));
+      for (const r of results) {
+        if (r.status !== 'fulfilled' || r.value.status >= 400) continue;
+        for (const l of extractLinks(r.value.text, r.value.url)) if (sameSite(l.url)) addCandidate(l.url, false, l.text);
+      }
+    }
+  }
+
   // 4. Sitemaps (robots.txt entries, sitemap.xml, sitemap_index.xml)
   const queue = [...new Set([...robotSitemaps.filter(sameSite), `${origin}/sitemap.xml`, `${origin}/sitemap_index.xml`])];
   const seenSitemaps = new Set<string>();
   let sitemapUrls = 0;
   const pageUrls: string[] = [];
-  while (queue.length && seenSitemaps.size < LIMITS.maxSitemaps && Date.now() < deadline - 1000) {
+  while (source !== 'main' && queue.length && seenSitemaps.size < LIMITS.maxSitemaps && Date.now() < deadline - 1000) {
     const batch = queue.splice(0, LIMITS.maxSitemaps - seenSitemaps.size).filter((s) => !seenSitemaps.has(s) && !s.endsWith('.gz'));
     batch.forEach((s) => seenSitemaps.add(s));
     const results = await Promise.allSettled(batch.map((s) => safeFetch(s, deadline, 'application/xml,text/xml;q=0.9,*/*;q=0.5')));
@@ -377,7 +398,7 @@ export async function discoverPages(inputUrl: string): Promise<DiscoveryResult> 
   sitemapUrls = pageUrls.length;
   for (const u of pageUrls) addCandidate(u, false);
 
-  if (!sitemapUrls) notes.push('No sitemap found; pages were discovered from homepage links.');
+  if (!sitemapUrls && source !== 'main') notes.push('No sitemap found; pages were discovered from homepage links.');
   if (candidates.size <= 1) notes.push('Only the homepage could be discovered. The site may load its navigation with JavaScript.');
 
   const all = [...candidates.values()];
@@ -386,7 +407,7 @@ export async function discoverPages(inputUrl: string): Promise<DiscoveryResult> 
 
   return {
     homepage: home.url,
-    pages: selectPages(all),
+    pages: selectPages(all, limit),
     found,
     sources: { sitemapUrls, homepageLinks, robotsTxt },
     notes,

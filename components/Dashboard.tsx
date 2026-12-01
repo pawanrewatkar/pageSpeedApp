@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { FileSpreadsheet, Gauge, Globe, KeyRound, Link2, Monitor, ShieldCheck, Smartphone } from 'lucide-react';
+import { ClipboardCheck, FileSpreadsheet, Gauge, Globe, KeyRound, Link2, Monitor, ShieldCheck, Smartphone } from 'lucide-react';
 import { runTests } from '@/lib/runner';
 import type { PageInput, TestMode, TestRun } from '@/lib/types';
 import { Alert, cn } from './ui';
@@ -10,14 +10,17 @@ import BulkTest from './BulkTest';
 import WebsiteTest from './WebsiteTest';
 import Progress from './Progress';
 import Results from './Results';
+import AuditTest from './AuditTest';
 
-const MODES: { id: TestMode; title: string; desc: string; icon: typeof Link2 }[] = [
-  { id: 'single', title: 'Single URL Testing', desc: 'Test one page on Mobile and Desktop', icon: Link2 },
-  { id: 'bulk', title: 'Bulk URL Testing', desc: 'Upload an Excel file of website URLs', icon: FileSpreadsheet },
-  { id: 'website', title: 'Whole Website Testing', desc: 'Auto-discover and test important pages', icon: Globe },
+// Each mode has its own colour: [active card, icon (active), icon (idle)].
+const MODES: { id: TestMode; title: string; desc: string; icon: typeof Link2; color: [string, string, string] }[] = [
+  { id: 'single', title: 'Single URL Testing', desc: 'Test one page on Mobile and Desktop', icon: Link2, color: ['border-sky-300 bg-sky-50/70 ring-sky-100 shadow-sky-100', 'bg-gradient-to-br from-sky-300 to-blue-400 text-white', 'bg-sky-50 text-sky-500'] },
+  { id: 'bulk', title: 'Bulk URL Testing', desc: 'Upload an Excel file of website URLs', icon: FileSpreadsheet, color: ['border-emerald-300 bg-emerald-50/70 ring-emerald-100 shadow-emerald-100', 'bg-gradient-to-br from-emerald-300 to-teal-400 text-white', 'bg-emerald-50 text-emerald-500'] },
+  { id: 'website', title: 'Whole Website Testing', desc: 'Auto-discover and test important pages', icon: Globe, color: ['border-violet-300 bg-violet-50/70 ring-violet-100 shadow-violet-100', 'bg-gradient-to-br from-violet-300 to-fuchsia-400 text-white', 'bg-violet-50 text-violet-500'] },
 ];
 
 export default function Dashboard({ hasApiKey }: { hasApiKey: boolean }) {
+  const [section, setSection] = useState<'speed' | 'audit'>('speed');
   const [mode, setMode] = useState<TestMode>('single');
   const [run, setRun] = useState<TestRun | null>(null);
   const [running, setRunning] = useState(false);
@@ -64,28 +67,58 @@ export default function Dashboard({ hasApiKey }: { hasApiKey: boolean }) {
 
   return (
     <div className="min-h-screen bg-white">
-      <header className="relative overflow-hidden border-b border-slate-200 bg-gradient-to-br from-blue-50 via-white to-indigo-50">
-        <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-blue-200/30 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-32 left-10 h-72 w-72 rounded-full bg-indigo-200/30 blur-3xl" />
+      <header className="relative overflow-hidden border-b border-indigo-100 bg-gradient-to-r from-sky-50 via-indigo-50 to-violet-100">
+        <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-pink-200/40 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-32 left-10 h-72 w-72 rounded-full bg-sky-200/40 blur-3xl" />
         <div className="relative mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-600/30">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-sky-400 to-violet-400 text-white shadow-md shadow-indigo-200">
               <Gauge className="h-6 w-6" />
             </div>
             <div>
-              <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">PageSpeed Analyzer</h1>
-              <p className="text-sm text-slate-500">Mobile &amp; Desktop performance testing powered by Google PageSpeed Insights</p>
+              <h1 className="text-xl font-bold tracking-tight text-slate-800 sm:text-2xl">Website Health Analyzer</h1>
+              <p className="text-sm text-slate-500">Page speed, UI, functional testing and improvement suggestions for any website</p>
             </div>
           </div>
           <div className="mt-4 flex flex-wrap gap-2 text-xs font-medium text-slate-600">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white/80 px-3 py-1"><Smartphone className="h-3.5 w-3.5 text-blue-600" /> Mobile</span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white/80 px-3 py-1"><Monitor className="h-3.5 w-3.5 text-blue-600" /> Desktop</span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white/80 px-3 py-1"><ShieldCheck className="h-3.5 w-3.5 text-green-600" /> Real Lighthouse data</span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-100 bg-white/80 px-3 py-1"><Smartphone className="h-3.5 w-3.5 text-sky-500" /> Mobile</span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-100 bg-white/80 px-3 py-1"><Monitor className="h-3.5 w-3.5 text-sky-500" /> Desktop</span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-100 bg-white/80 px-3 py-1"><ShieldCheck className="h-3.5 w-3.5 text-emerald-500" /> Real Lighthouse data</span>
           </div>
         </div>
       </header>
 
       <main className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6">
+        <div className="inline-flex rounded-xl border border-indigo-100 bg-indigo-50/60 p-1" role="tablist" aria-label="Main sections">
+          {([
+            ['speed', 'Page Speed', Gauge],
+            ['audit', 'Website Audit', ClipboardCheck],
+          ] as const).map(([id, title, Icon]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={section === id}
+              onClick={() => setSection(id)}
+              className={cn(
+                'inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition',
+                section === id
+                  ? id === 'speed'
+                    ? 'bg-white text-sky-700 shadow-sm ring-1 ring-sky-200'
+                    : 'bg-white text-violet-700 shadow-sm ring-1 ring-violet-200'
+                  : 'text-slate-600 hover:bg-white hover:text-slate-900',
+              )}
+            >
+              <Icon className="h-4 w-4" /> {title}
+            </button>
+          ))}
+        </div>
+
+        <div hidden={section !== 'audit'}>
+          <AuditTest />
+        </div>
+
+        <div hidden={section !== 'speed'} className="space-y-6">
         {!hasApiKey && (
           <Alert tone="warning">
             <div className="flex gap-3">
@@ -117,16 +150,11 @@ export default function Dashboard({ hasApiKey }: { hasApiKey: boolean }) {
                 onClick={() => setMode(m.id)}
                 className={cn(
                   'group flex items-start gap-3 rounded-2xl border p-4 text-left transition',
-                  mode === m.id
-                    ? 'border-blue-500 bg-gradient-to-br from-blue-50 to-indigo-50/60 shadow-md shadow-blue-100 ring-2 ring-blue-100'
-                    : 'border-slate-200 bg-white hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-md',
+                  mode === m.id ? `${m.color[0]} shadow-md ring-2` : 'border-slate-200 bg-white hover:-translate-y-0.5 hover:shadow-md',
                 )}
               >
                 <span
-                  className={cn(
-                    'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition',
-                    mode === m.id ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-500 group-hover:bg-blue-50 group-hover:text-blue-600',
-                  )}
+                  className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition', mode === m.id ? `${m.color[1]} shadow-md` : m.color[2])}
                 >
                   <m.icon className="h-4.5 w-4.5" />
                 </span>
@@ -155,10 +183,11 @@ export default function Dashboard({ hasApiKey }: { hasApiKey: boolean }) {
         <div ref={resultsRef} className="scroll-mt-4">
           {!running && run && run.pages.length > 0 && <Results run={run} onRefresh={refresh} />}
         </div>
+        </div>
       </main>
 
-      <footer className="border-t border-slate-200 bg-slate-50/60 py-6 text-center text-xs text-slate-400">
-        PageSpeed Analyzer · Results from Google PageSpeed Insights API v5 (Lighthouse)
+      <footer className="border-t border-indigo-100 bg-gradient-to-r from-blue-50 via-indigo-50 to-violet-50 py-6 text-center text-xs text-indigo-400">
+        Website Health Analyzer · Page speed from Google PageSpeed Insights API v5 (Lighthouse) · Website Audit by automated Chrome checks
       </footer>
     </div>
   );

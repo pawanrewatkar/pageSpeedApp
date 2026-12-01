@@ -8,7 +8,7 @@ export const cn = (...c: (string | false | null | undefined)[]) => c.filter(Bool
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
 const VARIANTS: Record<Variant, string> = {
-  primary: 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-600/20 hover:from-blue-700 hover:to-indigo-700 hover:shadow-lg',
+  primary: 'bg-gradient-to-r from-sky-500 to-indigo-500 text-white shadow-sm shadow-indigo-200 hover:from-sky-600 hover:to-indigo-600 hover:shadow-lg',
   secondary: 'bg-white text-slate-700 border border-slate-300 shadow-sm hover:bg-slate-50 hover:border-slate-400',
   ghost: 'text-blue-600 hover:bg-blue-50',
   danger: 'bg-white text-red-600 border border-red-200 hover:bg-red-50',
@@ -29,7 +29,7 @@ export function Button({
       {...props}
       disabled={disabled || loading}
       className={cn(
-        'inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50',
+        'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50',
         VARIANTS[variant],
         className,
       )}
@@ -58,7 +58,7 @@ export function PanelHeader({ icon, title, description, children }: { icon: Reac
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
       <div className="flex gap-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 ring-1 ring-blue-100">{icon}</div>
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-300 to-violet-400 text-white shadow-sm shadow-indigo-200">{icon}</div>
         <div>
           <h2 className="text-base font-semibold text-slate-900">{title}</h2>
           <p className="mt-0.5 max-w-2xl text-sm text-slate-500">{description}</p>

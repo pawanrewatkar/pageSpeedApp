@@ -1,0 +1,94 @@
+export type AuditDevice = 'mobile' | 'ipad' | 'desktop';
+export type AuditPriority = 'P1' | 'P2' | 'P3';
+
+export const AUDIT_DEVICES: Record<AuditDevice, { label: string; width: number; height: number; mobile: boolean; ua: string }> = {
+  mobile: {
+    label: 'Mobile',
+    width: 390,
+    height: 844,
+    mobile: true,
+    ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+  },
+  ipad: {
+    label: 'iPad',
+    width: 820,
+    height: 1180,
+    mobile: true,
+    ua: 'Mozilla/5.0 (iPad; CPU OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+  },
+  desktop: {
+    label: 'Desktop',
+    width: 1366,
+    height: 768,
+    mobile: false,
+    ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  },
+};
+export const DEVICE_ORDER: AuditDevice[] = ['desktop', 'mobile', 'ipad'];
+
+export interface AuditOptions {
+  ui: boolean;
+  functional: boolean;
+  suggestions: boolean;
+}
+
+export interface FormValues {
+  name: string;
+  email: string;
+  phone: string;
+  message: string;
+}
+
+export const DUMMY_FORM: FormValues = {
+  name: 'QA Tester',
+  email: 'qa.tester@example.com',
+  phone: '9876543210',
+  message: 'This is a website QA test message. Please ignore.',
+};
+
+export interface AuditRequest {
+  url: string;
+  pageName: string;
+  isHome: boolean;
+  device: AuditDevice;
+  /** 'page' = UI/functional/suggestion checks; 'forms' = form testing (run once, on one device). */
+  phase: 'page' | 'forms';
+  options: AuditOptions;
+  form: FormValues;
+  checkLinks: boolean;
+}
+
+export interface AuditFinding {
+  /** Same key on different devices = same issue (merged into one row). */
+  key: string;
+  kind: 'defect' | 'suggestion';
+  type: 'UI' | 'Functional' | 'UI / Functional';
+  module: string;
+  description: string;
+  priority: AuditPriority;
+  pageUrl: string;
+  pageName: string;
+  device: AuditDevice;
+  /** JPEG screenshot as base64 (no data: prefix). */
+  shot?: string;
+}
+
+export interface AuditCallResult {
+  findings: AuditFinding[];
+  meta?: { h1Size?: string; bodySize?: string };
+  error?: string;
+}
+
+/** One report row: an issue merged across devices. */
+export interface AuditRow {
+  id: string;
+  kind: 'defect' | 'suggestion';
+  type: AuditFinding['type'];
+  module: string;
+  description: string;
+  priority: AuditPriority;
+  pageUrl: string;
+  pageName: string;
+  devices: AuditDevice[];
+  shots: { device: AuditDevice; data: string }[];
+}
