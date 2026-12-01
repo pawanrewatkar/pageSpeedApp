@@ -1,10 +1,17 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ClipboardCheck, Download, ListChecks, Monitor, Search, Smartphone, Tablet, X } from 'lucide-react';
 import { normalizeUrl } from '@/lib/urls';
 import type { DiscoveredPage } from '@/lib/types';
-import { CHECKLIST, type ChecklistGroup, type CheckLevel } from '@/lib/audit/checklist';
+import type { ChecklistGroup, CheckLevel } from '@/lib/audit/checklist';
+
+/**
+ * The checklist ("View all checks" / "View checks") is hidden for now.
+ * To show it again, set NEXT_PUBLIC_SHOW_CHECKLIST=true (in .env.local and on Vercel) and rebuild.
+ * While hidden, the checklist text is never loaded in the browser.
+ */
+const SHOW_CHECKLIST = process.env.NEXT_PUBLIC_SHOW_CHECKLIST === 'true';
 import { auditExcelBlob, buildRows, deviceText, type PageMeta } from '@/lib/audit/report';
 import { AUDIT_DEVICES, DEVICE_ORDER, DUMMY_FORM, type AuditCallResult, type AuditDevice, type AuditFinding, type AuditOptions, type AuditRow, type FormValues } from '@/lib/audit/types';
 import { Alert, Button, Card, Input, PanelHeader, cn, downloadBlob } from './ui';
@@ -23,6 +30,10 @@ const LEVEL: Record<CheckLevel, [string, string]> = {
 const PRIORITY_CLS = { P1: 'bg-red-100 text-red-700', P2: 'bg-yellow-100 text-yellow-800', P3: 'bg-green-100 text-green-700' };
 
 function Checks({ audit, filter = '' }: { audit?: ChecklistGroup['audit']; filter?: string }) {
+  const [CHECKLIST, setList] = useState<ChecklistGroup[]>([]);
+  useEffect(() => {
+    import('@/lib/audit/checklist').then((m) => setList(m.CHECKLIST));
+  }, []);
   const f = filter.toLowerCase();
   return (
     <div className="space-y-3">
@@ -217,9 +228,11 @@ export default function AuditTest() {
           title="Website Audit"
           description="Automatically audit a website for UI issues, functional defects and improvement suggestions."
         >
-          <Button variant="secondary" icon={<ListChecks className="h-4 w-4" />} onClick={() => setShowAll(true)}>
-            View all checks
-          </Button>
+          {SHOW_CHECKLIST && (
+            <Button variant="secondary" icon={<ListChecks className="h-4 w-4" />} onClick={() => setShowAll(true)}>
+              View all checks
+            </Button>
+          )}
         </PanelHeader>
 
         <div className="mt-4 flex flex-col gap-2 sm:flex-row">
@@ -316,10 +329,12 @@ export default function AuditTest() {
                         <span className="block text-xs text-slate-500">{a.desc}</span>
                       </span>
                     </label>
-                    <button type="button" className={cn('mt-2 text-xs font-semibold', a.link)} onClick={() => setOpen(open === a.key ? null : a.key)}>
-                      {open === a.key ? '▲ Hide checks' : '▼ View checks'}
-                    </button>
-                    {open === a.key && (
+                    {SHOW_CHECKLIST && (
+                      <button type="button" className={cn('mt-2 text-xs font-semibold', a.link)} onClick={() => setOpen(open === a.key ? null : a.key)}>
+                        {open === a.key ? '▲ Hide checks' : '▼ View checks'}
+                      </button>
+                    )}
+                    {SHOW_CHECKLIST && open === a.key && (
                       <div className="mt-2 max-h-72 overflow-y-auto">
                         <Checks audit={a.name} />
                       </div>
@@ -327,9 +342,11 @@ export default function AuditTest() {
                   </div>
                 ))}
               </div>
-              <div className="mt-2">
-                <Legend />
-              </div>
+              {SHOW_CHECKLIST && (
+                <div className="mt-2">
+                  <Legend />
+                </div>
+              )}
             </div>
 
             {options.functional && (
@@ -478,7 +495,7 @@ export default function AuditTest() {
         </Card>
       )}
 
-      {showAll && (
+      {SHOW_CHECKLIST && showAll && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" onClick={() => setShowAll(false)}>
           <div className="flex max-h-[85vh] w-full max-w-3xl flex-col rounded-2xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
