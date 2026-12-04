@@ -30,6 +30,7 @@ export interface AuditOptions {
   ui: boolean;
   functional: boolean;
   suggestions: boolean;
+  accessibility?: boolean;
 }
 
 export interface FormValues {
@@ -63,7 +64,9 @@ export interface AuditFinding {
   check: string;
   /** Same key on different devices = same issue (merged into one row). */
   key: string;
-  kind: 'defect' | 'suggestion';
+  kind: 'defect' | 'suggestion' | 'a11y';
+  /** Accessibility (WCAG) details, only for kind 'a11y'. */
+  a11y?: A11yInfo;
   type: 'UI' | 'Functional' | 'UI / Functional';
   module: string;
   description: string;
@@ -85,7 +88,9 @@ export interface AuditCallResult {
 export interface AuditRow {
   id: string;
   check: string;
-  kind: 'defect' | 'suggestion';
+  kind: 'defect' | 'suggestion' | 'a11y';
+  /** Accessibility (WCAG) details, only for kind 'a11y'. */
+  a11y?: A11yInfo;
   type: AuditFinding['type'];
   module: string;
   description: string;
@@ -94,4 +99,13 @@ export interface AuditRow {
   pageName: string;
   devices: AuditDevice[];
   shots: { device: AuditDevice; data: string }[];
+}
+
+export interface A11yInfo {
+  criterion: string;
+  level: string;
+  element: string;
+  standard: string;
+  current: string;
+  fix: string;
 }

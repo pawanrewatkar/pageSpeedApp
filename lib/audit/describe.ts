@@ -55,7 +55,19 @@ const T: Record<string, Tpl> = {
   },
   'skip-heading': {
     kind: 'defect', type: 'UI', priority: 'P3', module: () => 'Heading structure',
-    text: (i, p) => `On the ${p} page, the heading order skips a level (H${i.data.from} is followed by H${i.data.to}${i.label ? ` at ${q(i.label)}` : ''}). Headings should follow a proper hierarchy (H1 → H2 → H3) so the page structure is clear for screen readers and search engines.`,
+    text: (i, p) => `On the ${p} page, the heading hierarchy (H1 to H6) is not in order – ${i.data.count} level skip(s) found: ${i.data.list}. Headings should follow a proper hierarchy (H1 → H2 → H3 → H4 …) without skipping levels, so the page structure is clear for screen readers and search engines.`,
+  },
+  'bullet-gap': {
+    kind: 'defect', type: 'UI', priority: 'P3', module: () => 'Bullet points',
+    text: (i, p) => `On the ${p} page, there is extra space (about ${i.data.gap}px) between the bullet points and their text${i.label ? ` (for example ${q(i.label.slice(0, 40))})` : ''}, in ${i.data.count} list item(s). The bullet and its content should sit close together so the list reads as one clear unit.`,
+  },
+  'cta-unequal': {
+    kind: 'defect', type: 'UI', priority: 'P3', module: () => 'Buttons (CTA)',
+    text: (i, p) => `On the ${p} page, the CTA buttons “${i.data.labels}” placed ${i.data.how} are not the same size (${i.data.sizes}). Buttons shown together should have equal width and height for a balanced, professional look.`,
+  },
+  'popup-fit': {
+    kind: 'defect', type: 'UI / Functional', priority: 'P2', module: () => 'Pop-up',
+    text: (i, p) => `On the ${p} page, after clicking the ${q(String(i.data.trigger))} icon, the small pop-up that opens is not displayed properly: ${i.data.problems}. The pop-up and everything inside it (text, images, buttons) should fit within the screen and be properly aligned.`,
   },
   'empty-heading': {
     kind: 'defect', type: 'UI', priority: 'P3', module: () => 'Heading structure',

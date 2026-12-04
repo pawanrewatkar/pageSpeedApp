@@ -10,7 +10,7 @@ export interface SavedAudit {
   homepage: string;
   pages: { url: string; name: string }[];
   devices: AuditDevice[];
-  ran: { defects: boolean; suggestions: boolean };
+  ran: { defects: boolean; suggestions: boolean; a11y?: boolean };
   rows: AuditRow[];
   speed?: PageResult[];
 }

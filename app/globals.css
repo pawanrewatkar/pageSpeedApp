@@ -2,8 +2,42 @@
 
 @theme {
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  /* Slightly larger text for readability (+1px per step). To revert, delete these 5 lines. */
+  --text-xs: 0.8125rem;   /* 13px (default 12px) */
+  --text-sm: 0.9375rem;   /* 15px (default 14px) */
+  --text-base: 1.0625rem; /* 17px (default 16px) */
+  --text-lg: 1.1875rem;   /* 19px (default 18px) */
+  --text-xl: 1.3125rem;   /* 21px (default 20px) */
 }
 
 body {
   @apply bg-white text-slate-800 antialiased;
+}
+
+/* Page Speed banner animations */
+@keyframes speed-float { 0%, 100% { transform: rotateX(8deg) rotateY(-14deg) translateY(0); } 50% { transform: rotateX(4deg) rotateY(14deg) translateY(-8px); } }
+@keyframes speed-needle { 0% { transform: rotate(-120deg); } 60% { transform: rotate(110deg); } 75% { transform: rotate(96deg); } 100% { transform: rotate(101deg); } }
+@keyframes speed-arc { from { stroke-dasharray: 0 100; } to { stroke-dasharray: 92 100; } }
+@keyframes speed-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+.speed-float { animation: speed-float 7s ease-in-out infinite; }
+.speed-needle { animation: speed-needle 2.4s cubic-bezier(.3, 1.2, .5, 1) forwards; }
+.speed-arc { stroke-dasharray: 92 100; animation: speed-arc 2.4s ease-out; }
+.speed-bob { animation: speed-bob 3.5s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .speed-float, .speed-bob { animation: none; }
+  .speed-needle { animation: none; transform: rotate(101deg); }
+  .speed-arc { animation: none; }
+}
+
+/* Website Audit banner: scan line moving down the browser window */
+@keyframes audit-scan { 0% { transform: translateY(-40px); opacity: 0; } 10%, 90% { opacity: 1; } 100% { transform: translateY(150px); opacity: 0; } }
+.audit-scan { animation: audit-scan 3s ease-in-out infinite; }
+@keyframes audit-pin { 0%, 8% { transform: scale(0); opacity: 0; } 14% { transform: scale(1.25); opacity: 1; } 20%, 85% { transform: scale(1); opacity: 1; } 100% { transform: scale(1); opacity: 0; } }
+.audit-pin { opacity: 0; animation: audit-pin 4.5s ease-out infinite; }
+@keyframes audit-ring { from { stroke-dasharray: 0 100; } to { stroke-dasharray: 86 100; } }
+.audit-ring { stroke-dasharray: 86 100; animation: audit-ring 2.4s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .audit-scan { animation: none; opacity: 0; }
+  .audit-pin { animation: none; opacity: 1; }
+  .audit-ring { animation: none; }
 }

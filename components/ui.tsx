@@ -41,7 +41,13 @@ export function Button({
 }
 
 export function Card({ className, children, id }: { className?: string; children: ReactNode; id?: string }) {
-  return <div id={id} className={cn('rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm shadow-slate-200/60', className)}>{children}</div>;
+  return (
+    <div id={id} className={cn('relative overflow-hidden rounded-2xl border border-indigo-100 bg-white p-5 pt-6 shadow-md shadow-indigo-100/60', className)}>
+      {/* coloured accent bar so each section stands out */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-sky-400 via-indigo-400 to-violet-400" />
+      {children}
+    </div>
+  );
 }
 
 /** "Refresh Page": clears all results and inputs and returns to a fresh dashboard. */

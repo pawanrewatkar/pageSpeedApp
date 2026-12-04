@@ -4,6 +4,7 @@
 /** Shared helpers, prepended to every in-page script. */
 const HELPERS = String.raw`
   const vw = innerWidth, vh = innerHeight;
+  document.documentElement.style.scrollBehavior = 'auto'; // no smooth scrolling while auditing
   let n = document.querySelectorAll('[data-qa-i]').length;
   const mark = (el) => { if (!el) return null; if (!el.dataset.qaI) el.dataset.qaI = String(++n); return el.dataset.qaI; };
   const vis = (el) => { const r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return false; const s = getComputedStyle(el); return s.visibility !== 'hidden' && s.display !== 'none' && +s.opacity > 0.05; };
@@ -55,7 +56,7 @@ export const CLOSE_POPUPS = String.raw`(() => {
 export const PAGE_CHECKS = String.raw`(async (args) => {
   ${HELPERS}
   const out = [];
-  const add = (check, el, data) => out.push({ check, ref: mark(el), label: el ? label(el) : '', section: el ? section(el) : 'page', data: data || {} });
+  const add = (check, el, data) => { data = data || {}; if (data.els) { data.refs = data.els.filter(Boolean).slice(0, 3).map(mark).join(','); delete data.els; } out.push({ check, ref: mark(el), label: el ? label(el) : '', section: el ? section(el) : 'page', data }); };
   const touch = args.device !== 'desktop';
   const isShop = !!document.querySelector('a[href*="/cart"], [class*="cart-icon" i], [aria-label*="cart" i]') || /add to (cart|bag|basket)/i.test(document.body.innerText || '');
   const bodyText = document.body.innerText || '';
@@ -72,14 +73,14 @@ export const PAGE_CHECKS = String.raw`(async (args) => {
     // Images
     const imgs = [...document.images];
     const broken = imgs.filter((i) => i.complete && i.naturalWidth === 0 && (i.currentSrc || i.getAttribute('src')) && getComputedStyle(i).display !== 'none');
-    if (broken.length) add('broken-img', broken[0], { count: broken.length, src: (broken[0].currentSrc || broken[0].src || '').slice(0, 120) });
+    if (broken.length) add('broken-img', broken[0], { els: broken, count: broken.length, src: (broken[0].currentSrc || broken[0].src || '').slice(0, 120) });
     const shown = imgs.filter((i) => vis(i) && i.naturalWidth > 0);
     const noAlt = shown.filter((i) => !i.hasAttribute('alt') && i.getAttribute('role') !== 'presentation' && i.getBoundingClientRect().width > 40);
-    if (noAlt.length) add('no-alt', noAlt[0], { count: noAlt.length });
+    if (noAlt.length) add('no-alt', noAlt[0], { els: noAlt, count: noAlt.length });
     const stretched = shown.filter((i) => { const r = i.getBoundingClientRect(); const fit = getComputedStyle(i).objectFit; if (r.width < 60 || r.height < 60 || (fit && fit !== 'fill')) return false; const d = (i.naturalWidth / i.naturalHeight) / (r.width / r.height); return d > 1.2 || d < 0.83; });
-    if (stretched.length) add('stretched-img', stretched[0], { count: stretched.length });
+    if (stretched.length) add('stretched-img', stretched[0], { els: stretched, count: stretched.length });
     const lowRes = shown.filter((i) => { const r = i.getBoundingClientRect(); return r.width > 150 && i.naturalWidth < r.width * 0.7; });
-    if (lowRes.length) add('lowres-img', lowRes[0], { count: lowRes.length, natural: lowRes[0].naturalWidth, shown: Math.round(lowRes[0].getBoundingClientRect().width) });
+    if (lowRes.length) add('lowres-img', lowRes[0], { els: lowRes, count: lowRes.length, natural: lowRes[0].naturalWidth, shown: Math.round(lowRes[0].getBoundingClientRect().width) });
     // Contrast, grouped by area
     const bad = {};
     for (const el of texts) {
@@ -87,18 +88,19 @@ export const PAGE_CHECKS = String.raw`(async (args) => {
       const s = getComputedStyle(el); const size = parseFloat(s.fontSize); const large = size >= 24 || (size >= 18.6 && +s.fontWeight >= 700);
       if (ratio >= (large ? 3 : 4.5)) continue;
       const area = el.closest('button,[class*="btn" i],[class*="button" i]') ? 'button' : section(el);
-      if (!bad[area]) bad[area] = { el, ratio, count: 0 };
-      bad[area].count++;
+      if (!bad[area]) bad[area] = { el, ratio, count: 0, els: [] };
+      bad[area].count++; if (bad[area].els.length < 3) bad[area].els.push(el);
       if (ratio < bad[area].ratio) { bad[area].el = el; bad[area].ratio = ratio; }
     }
-    for (const area in bad) add('contrast', bad[area].el, { area, ratio: Math.round(bad[area].ratio * 100) / 100, count: bad[area].count });
+    for (const area in bad) add('contrast', bad[area].el, { els: [bad[area].el, ...bad[area].els.filter((e) => e !== bad[area].el)], area, ratio: Math.round(bad[area].ratio * 100) / 100, count: bad[area].count });
     // Headings
-    const hs = [...document.querySelectorAll('h1,h2,h3,h4,h5,h6')].filter(vis);
+    const hs = [...document.querySelectorAll('h1,h2,h3,h4,h5,h6')].filter((h) => (h.textContent || '').trim() && getComputedStyle(h).display !== 'none');
     const h1 = hs.filter((h) => h.tagName === 'H1');
     if (!h1.length) add('no-h1', null);
-    else if (h1.length > 1) add('multi-h1', h1[1], { count: h1.length });
-    let prev = 0;
-    for (const h of hs) { const lv = +h.tagName[1]; if (prev && lv > prev + 1) { add('skip-heading', h, { from: prev, to: lv }); break; } prev = lv; }
+    else if (h1.length > 1) add('multi-h1', h1[1], { els: h1, count: h1.length });
+    let prev = 0; const skips = [], skipEls = [];
+    for (const h of hs) { const lv = +h.tagName[1]; if (prev && lv > prev + 1) { skips.push('H' + prev + ' → H' + lv + ' at “' + (h.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40) + '”'); skipEls.push(h); } prev = lv; }
+    if (skips.length) add('skip-heading', skipEls[0], { els: skipEls, count: skips.length, list: skips.slice(0, 6).join('; ') });
     const empty = [...document.querySelectorAll('h1,h2,h3,h4,h5,h6')].find((h) => !h.innerText.trim() && !h.querySelector('img,svg'));
     if (empty) add('empty-heading', empty, { tag: empty.tagName });
     // Fonts
@@ -106,12 +108,40 @@ export const PAGE_CHECKS = String.raw`(async (args) => {
     for (const el of texts) { const f = getComputedStyle(el).fontFamily.split(',')[0].replace(/["']/g, '').trim(); fams[f] = (fams[f] || 0) + 1; }
     const used = Object.keys(fams).filter((f) => fams[f] >= 3);
     if (used.length > 3) add('many-fonts', null, { fonts: used.slice(0, 6).join(', ') });
+    // Bullet points: no large gap between the bullet / icon and its text
+    const gaps = [];
+    for (const li of document.querySelectorAll('li')) {
+      if (gaps.length > 5 || !vis(li) || li.closest('nav,header,[role=menu],[role=menubar]')) continue;
+      const w = document.createTreeWalker(li, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.textContent.trim() ? 1 : 3) });
+      const t = w.nextNode(); if (!t) continue;
+      const rg = document.createRange(); rg.selectNodeContents(t); const tr = rg.getBoundingClientRect(); if (!tr.width) continue;
+      const ls = getComputedStyle(li); const lr = li.getBoundingClientRect();
+      const icon = [...li.querySelectorAll('svg,img,i')].find((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.width < 40 && r.right <= tr.left + 1 && Math.abs((r.top + r.bottom) / 2 - (tr.top + tr.bottom) / 2) < 20; });
+      const pseudo = !['none', 'normal', '""'].includes(getComputedStyle(li, '::before').content);
+      const gap = icon ? tr.left - icon.getBoundingClientRect().right : tr.left - lr.left;
+      const limit = icon ? 16 : ls.listStyleType !== 'none' ? 24 : pseudo ? 34 : 9999;
+      if (gap > limit) gaps.push({ li, gap: Math.round(gap) });
+    }
+    if (gaps.length) add('bullet-gap', gaps[0].li, { els: gaps.map((g) => g.li), gap: gaps[0].gap, count: gaps.length });
+    // CTA buttons next to / below each other should be the same size
+    const ctas = [...document.querySelectorAll('a,button')].filter((e) => { if (!vis(e) || e.closest('header,nav,footer,form,li')) return false; const st = getComputedStyle(e); const r = e.getBoundingClientRect(); return (e.innerText || '').trim().length > 1 && r.width >= 60 && r.height >= 28 && r.height < 90 && (st.backgroundColor !== 'rgba(0, 0, 0, 0)' || parseFloat(st.borderTopWidth) > 0); });
+    const byParent = new Map();
+    for (const e of ctas) byParent.set(e.parentElement, [...(byParent.get(e.parentElement) || []), e]);
+    for (const [k, list] of [...byParent]) if (list.length === 1 && k && k.parentElement) { byParent.delete(k); byParent.set(k.parentElement, [...(byParent.get(k.parentElement) || []), ...list]); }
+    let cta = null;
+    for (const list of byParent.values()) for (let i = 0; !cta && i < list.length - 1; i++) {
+      const a = list[i].getBoundingClientRect(), b = list[i + 1].getBoundingClientRect();
+      const row = Math.abs(a.top - b.top) < 6, stack = Math.abs(a.left - b.left) < 6 && b.top >= a.bottom - 2 && b.top - a.bottom < 40;
+      if ((row && (Math.abs(a.height - b.height) > 4 || Math.max(a.width, b.width) / Math.min(a.width, b.width) > 1.25)) || (stack && (Math.abs(a.width - b.width) > 8 || Math.abs(a.height - b.height) > 4)))
+        cta = { els: [list[i], list[i + 1]], how: row ? 'side by side' : 'one below the other', sizes: Math.round(a.width) + '×' + Math.round(a.height) + 'px vs ' + Math.round(b.width) + '×' + Math.round(b.height) + 'px' };
+    }
+    if (cta) add('cta-unequal', cta.els[0], { els: cta.els, how: cta.how, sizes: cta.sizes, labels: label(cta.els[0]).slice(0, 30) + '” and “' + label(cta.els[1]).slice(0, 30) });
     // Touch devices: small text and small tap targets
     if (touch) {
       const small = texts.filter((el) => parseFloat(getComputedStyle(el).fontSize) < 12);
-      if (small.length >= 5) add('small-text', small[0], { count: small.length });
+      if (small.length >= 5) add('small-text', small[0], { els: small, count: small.length });
       const taps = [...document.querySelectorAll('a[href],button')].filter((el) => { if (!vis(el) || el.closest('p,li p')) return false; const r = el.getBoundingClientRect(); return r.width < 24 || r.height < 24; });
-      if (taps.length >= 3) add('tap-small', taps[0], { count: taps.length });
+      if (taps.length >= 3) add('tap-small', taps[0], { els: taps, count: taps.length });
     }
     // Fixed / floating elements covering footer links
     scrollTo(0, document.documentElement.scrollHeight);
@@ -248,14 +278,64 @@ export const FILL_FORM = String.raw`((a) => {
 })`;
 
 /** Draws a red highlight box around an element (or nothing) for the screenshot. Argument: ref or null. */
-export const HIGHLIGHT = String.raw`((ref) => {
-  document.getElementById('__qa_box')?.remove();
-  const el = ref ? document.querySelector('[data-qa-i="' + ref + '"]') : null;
-  if (!el) return false;
-  el.scrollIntoView({ block: 'center', inline: 'center' });
-  const r = el.getBoundingClientRect();
-  const b = document.createElement('div'); b.id = '__qa_box';
-  b.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;border:3px solid #ef4444;border-radius:4px;box-shadow:0 0 0 3px rgba(239,68,68,.25);left:' + (r.left - 4) + 'px;top:' + (r.top - 4) + 'px;width:' + (r.width + 8) + 'px;height:' + (r.height + 8) + 'px';
-  document.body.appendChild(b);
-  return true;
+/** Draws red boxes around the listed elements (comma-separated refs) for the screenshot. */
+export const HIGHLIGHT = String.raw`((refs) => {
+  document.querySelectorAll('.__qa_box').forEach((b) => b.remove());
+  const els = String(refs || '').split(',').filter(Boolean).map((r) => document.querySelector('[data-qa-i="' + r + '"]')).filter(Boolean);
+  if (!els.length) return false;
+  // Instant scroll (sites with CSS smooth scrolling would otherwise still be moving when the box is drawn).
+  document.documentElement.style.scrollBehavior = 'auto';
+  els[0].scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+  let drawn = 0;
+  els.forEach((el) => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.bottom < 0 || r.top > innerHeight) return;
+    // Anchored to the page (not the screen), so the box always sits on the exact element.
+    const b = document.createElement('div'); b.className = '__qa_box';
+    b.style.cssText = 'position:absolute;z-index:2147483647;pointer-events:none;border:4px solid #ef4444;border-radius:4px;box-shadow:0 0 0 3px rgba(239,68,68,.3);left:' + (r.left + scrollX - 5) + 'px;top:' + (r.top + scrollY - 5) + 'px;width:' + (r.width + 10) + 'px;height:' + (r.height + 10) + 'px';
+    if (!drawn) { const t = document.createElement('div'); t.textContent = 'ISSUE'; t.style.cssText = 'position:absolute;left:-4px;top:' + (r.top > 26 ? '-24px' : '100%') + ';background:#ef4444;color:#fff;font:bold 11px/1 Arial,sans-serif;padding:4px 7px;border-radius:3px;letter-spacing:.5px'; b.appendChild(t); }
+    document.documentElement.appendChild(b); drawn++;
+  });
+  return drawn > 0;
 })`;
+
+/** Icon-only clickable elements in the page content (may open a small pop-up). */
+export const ICON_TARGETS = String.raw`(() => {
+  ${HELPERS}
+  return [...document.querySelectorAll('button, [role=button], a[href="#"], a[href^="javascript"], a:not([href])')].filter((e) => {
+    if (!vis(e) || e.closest('header,nav,footer,form,[role=dialog]')) return false;
+    const r = e.getBoundingClientRect();
+    return r.width <= 80 && r.height <= 80 && (e.innerText || '').trim().length <= 2 && e.querySelector('svg,img,i,[class*=icon i]');
+  }).slice(0, 4).map((e) => ({ ref: mark(e), label: label(e) || 'icon' }));
+})()`;
+
+const POPUP_SEL = '[role=dialog],[aria-modal=true],[class*=modal i],[class*=popup i],[class*=lightbox i],[class*=popover i],[class*=tooltip i],[class*=drawer i],[class*=fancybox i]';
+
+/** Remembers what is already visible before an icon is clicked. */
+export const POPUP_MARK = String.raw`(() => {
+  ${HELPERS}
+  for (const e of document.querySelectorAll('body *')) if ((e.matches('${POPUP_SEL}') || getComputedStyle(e).position === 'fixed') && vis(e)) e.setAttribute('data-qa-p', '1');
+})()`;
+
+/** Finds the pop-up that appeared and checks it fits and its content is aligned. */
+export const POPUP_CHECK = String.raw`(() => {
+  ${HELPERS}
+  const area = (e) => { const r = e.getBoundingClientRect(); return r.width * r.height; };
+  const cands = [...document.querySelectorAll('body *')].filter((e) => !e.hasAttribute('data-qa-p') && (e.matches('${POPUP_SEL}') || (getComputedStyle(e).position === 'fixed' && (+getComputedStyle(e).zIndex || 0) >= 10)) && vis(e) && area(e) > vw * vh * 0.03);
+  if (!cands.length) return null;
+  let pop = cands.filter((e) => area(e) < vw * vh * 0.95).sort((a, b) => area(b) - area(a))[0];
+  if (!pop) { const full = cands[0]; pop = [...full.querySelectorAll('*')].filter((e) => vis(e) && area(e) < vw * vh * 0.95).sort((a, b) => area(b) - area(a))[0] || full; }
+  const r = pop.getBoundingClientRect(); const probs = []; let img = null, cut = null;
+  if (r.left < -2 || r.right > vw + 2 || r.top < -2 || r.bottom > vh + 2) probs.push('the pop-up does not fit inside the screen');
+  if (pop.scrollWidth > pop.clientWidth + 4 && getComputedStyle(pop).overflowX !== 'visible') probs.push('its content is wider than the pop-up and needs horizontal scrolling');
+  for (const c of pop.querySelectorAll('*')) {
+    if (!vis(c)) continue;
+    const cr = c.getBoundingClientRect();
+    const out = cr.right > r.right + 3 || cr.left < r.left - 3;
+    if (c.tagName === 'IMG') { const d = c.naturalWidth ? (c.naturalWidth / c.naturalHeight) / (cr.width / cr.height) : 1; if (out || ((d > 1.2 || d < 0.83) && getComputedStyle(c).objectFit === 'fill')) img = img || c; }
+    else if (out) cut = cut || c;
+  }
+  if (img) probs.push('an image inside it is stretched or does not fit');
+  if (cut) probs.push('some content is cut off or sticks out of it (e.g. “' + label(cut).slice(0, 30) + '”)');
+  return { probs, refs: [pop, img, cut].filter(Boolean).map(mark).join(',') };
+})()`;

@@ -30,7 +30,7 @@ export function buildRows(findings: AuditFinding[], metas: PageMeta[], pageOrder
   for (const f of all) {
     let row = map.get(f.key);
     if (!row) {
-      row = { id: '', check: f.check, kind: f.kind, type: f.type, module: f.module, description: f.description, priority: f.priority, pageUrl: f.pageUrl, pageName: f.pageName, devices: [], shots: [] };
+      row = { id: '', check: f.check, a11y: f.a11y, kind: f.kind, type: f.type, module: f.module, description: f.description, priority: f.priority, pageUrl: f.pageUrl, pageName: f.pageName, devices: [], shots: [] };
       map.set(f.key, row);
     }
     if (!(pagesOf.get(f.key) || pagesOf.set(f.key, []).get(f.key)!).some((p) => p.url === f.pageUrl)) pagesOf.get(f.key)!.push({ url: f.pageUrl, name: f.pageName });
@@ -58,7 +58,8 @@ export function buildRows(findings: AuditFinding[], metas: PageMeta[], pageOrder
   rows.sort((a, b) => pageIdx(a.pageUrl) - pageIdx(b.pageUrl) || RANK[a.priority] - RANK[b.priority]);
   let d = 0;
   let s = 0;
-  for (const r of rows) r.id = r.kind === 'defect' ? `bug_${String(++d).padStart(2, '0')}` : `S_${String(++s).padStart(2, '0')}`;
+  let a = 0;
+  for (const r of rows) r.id = r.kind === 'defect' ? `bug_${String(++d).padStart(2, '0')}` : r.kind === 'a11y' ? `A11Y_${String(++a).padStart(2, '0')}` : `S_${String(++s).padStart(2, '0')}`;
   return rows;
 }
 
@@ -70,13 +71,14 @@ const SHOT_HEIGHT = 380; // px in the Screenshots tab
 
 /** Builds the audit Excel in the user's format: Functional & UI, Suggestions, Screenshots. */
 /** Builds the audit Excel. Only the tabs for the audits that were run are included. */
-export async function auditExcelBlob(allRows: AuditRow[], site: string, include = { defects: true, suggestions: true }, speed?: PageResult[]): Promise<Blob> {
-  const rows = allRows.filter((r) => (r.kind === "defect" ? include.defects : include.suggestions));
+export async function auditExcelBlob(allRows: AuditRow[], site: string, include: { defects: boolean; suggestions: boolean; a11y?: boolean } = { defects: true, suggestions: true }, speed?: PageResult[]): Promise<Blob> {
+  const rows = allRows.filter((r) => (r.kind === 'defect' ? include.defects : r.kind === 'a11y' ? !!include.a11y : include.suggestions));
   const ExcelJS = (await import('exceljs')).default;
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Website Health Analyzer – Website Audit';
   const defects = rows.filter((r) => r.kind === 'defect');
   const suggestions = rows.filter((r) => r.kind === 'suggestion');
+  const access = rows.filter((r) => r.kind === 'a11y');
 
   const sheet = (name: string, headers: string[], widths: number[]) => {
     const ws = wb.addWorksheet(name, { views: [{ state: 'frozen', ySplit: 1 }] });
@@ -92,6 +94,7 @@ export async function auditExcelBlob(allRows: AuditRow[], site: string, include 
   };
   const fui = include.defects && sheet('Functional & UI', ['Defect ID', 'Page URL', 'Description', 'Evidence', 'Device', 'Browser', 'UI/Functional', 'Priority'], [10, 33, 72, 30, 19, 13, 14, 10]);
   const sug = include.suggestions && sheet('Suggestions', ['Sr. No.', 'Page/Module', 'Suggestions', 'Screenshot', 'Priority'], [9, 22, 64, 30, 10]);
+  const acc = include.a11y && sheet('Accessibility', ['ID', 'Page URL', 'WCAG Criterion', 'Level', 'Issue', 'Element', 'WCAG Standard (required)', 'Current Implementation', 'How to Improve', 'Evidence', 'Device', 'Priority'], [10, 30, 13, 8, 30, 34, 40, 44, 44, 26, 16, 10]);
   if (speed?.some((p) => p.mobile || p.desktop)) performanceSheet(wb.addWorksheet('Performance'), speed);
   const shotsWs = sheet('Screenshots', ['Ref', 'Issue ID', 'Page URL', 'Device', 'Screenshot', 'Back'], [16, 10, 36, 10, 75, 16]);
 
@@ -100,6 +103,7 @@ export async function auditExcelBlob(allRows: AuditRow[], site: string, include 
   const issueRowNo = new Map<string, number>();
   defects.forEach((r, i) => issueRowNo.set(r.id, i + 2));
   suggestions.forEach((r, i) => issueRowNo.set(r.id, i + 2));
+  access.forEach((r, i) => issueRowNo.set(r.id, i + 2));
   for (const r of rows) {
     for (const s of r.shots) {
       const d = AUDIT_DEVICES[s.device];
@@ -109,7 +113,7 @@ export async function auditExcelBlob(allRows: AuditRow[], site: string, include 
       const rowNo = row.number;
       if (!firstShotRow.has(r.id)) firstShotRow.set(r.id, rowNo);
       const back = row.getCell(6);
-      back.value = { text: `← Back to ${r.id}`, hyperlink: `#'${r.kind === 'defect' ? 'Functional & UI' : 'Suggestions'}'!A${issueRowNo.get(r.id)}` };
+      back.value = { text: `← Back to ${r.id}`, hyperlink: `#'${r.kind === 'defect' ? 'Functional & UI' : r.kind === 'a11y' ? 'Accessibility' : 'Suggestions'}'!A${issueRowNo.get(r.id)}` };
       back.font = { color: { argb: 'FF1155CC' }, underline: true };
       row.height = h * 0.75 + 8;
       row.alignment = { vertical: 'top', wrapText: true };
@@ -136,6 +140,8 @@ export async function auditExcelBlob(allRows: AuditRow[], site: string, include 
   if (sug) for (const r of suggestions) style(sug.addRow([r.id, r.module, `${r.description}\n\n${r.pageUrl}`, evidence(r), r.priority]), 5, 4);
   if (fui && !defects.length) fui.addRow(['', site, 'No UI or functional defects were found by the automated checks.']);
   if (sug && !suggestions.length) sug.addRow(['', '', 'No suggestions were found by the automated checks.']);
+  if (acc) for (const r of access) style(acc.addRow([r.id, r.pageUrl, r.a11y?.criterion, r.a11y?.level, r.module, r.a11y?.element, r.a11y?.standard, r.a11y?.current, r.a11y?.fix, evidence(r), deviceText(r), r.priority]), 12, 10);
+  if (acc && !access.length) acc.addRow(['', site, '', '', 'No WCAG A / AA accessibility violations were found by the automated checks.']);
 
   const buf = await wb.xlsx.writeBuffer();
   return new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });

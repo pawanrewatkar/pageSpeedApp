@@ -11,6 +11,8 @@ import WebsiteTest from './WebsiteTest';
 import Progress from './Progress';
 import Results from './Results';
 import AuditTest from './AuditTest';
+import SpeedHero from './SpeedHero';
+import AuditHero from './AuditHero';
 
 // Each mode has its own colour: [active card, icon (active), icon (idle)].
 const MODES: { id: TestMode; title: string; desc: string; icon: typeof Link2; color: [string, string, string] }[] = [
@@ -114,11 +116,13 @@ export default function Dashboard({ hasApiKey }: { hasApiKey: boolean }) {
           ))}
         </div>
 
-        <div hidden={section !== 'audit'}>
+        <div hidden={section !== 'audit'} className="space-y-6">
+          <AuditHero />
           <AuditTest />
         </div>
 
         <div hidden={section !== 'speed'} className="space-y-6">
+        <SpeedHero />
         {!hasApiKey && (
           <Alert tone="warning">
             <div className="flex gap-3">

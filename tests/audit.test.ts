@@ -56,3 +56,16 @@ d('performance tab', () => {
     expect(ws.getCell('F3').value).toBe(42);
   });
 });
+
+d('accessibility tab', () => {
+  it('adds an Accessibility tab with WCAG fields when selected', async () => {
+    const f: AuditFinding = { check: 'a11y', key: 'a11y|color-contrast|u', kind: 'a11y', type: 'UI', module: 'Elements must meet minimum color contrast ratio thresholds', description: 'x', priority: 'P1', pageUrl: 'https://shop.com/', pageName: 'Homepage', device: 'desktop', a11y: { criterion: '1.4.3', level: 'AA', element: 'a.link', standard: 'Ensure contrast ≥ 4.5:1', current: '3 element(s) fail', fix: 'Increase contrast' } };
+    const rows = buildRows([f], [], ['https://shop.com/']);
+    expect(rows[0].id).toBe('A11Y_01');
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await (await auditExcelBlob(rows, 'https://shop.com/', { defects: false, suggestions: false, a11y: true })).arrayBuffer());
+    expect(wb.worksheets.map((w) => w.name)).toEqual(['Accessibility', 'Screenshots']);
+    const ws = wb.getWorksheet('Accessibility')!;
+    expect([ws.getCell('C2').value, ws.getCell('D2').value, ws.getCell('G2').value]).toEqual(['1.4.3', 'AA', 'Ensure contrast ≥ 4.5:1']);
+  });
+});

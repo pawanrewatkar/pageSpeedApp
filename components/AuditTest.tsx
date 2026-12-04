@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ClipboardCheck, Download, FileSpreadsheet, Gauge, History, ListChecks, Loader2, Monitor, Presentation, RotateCcw, Search, Smartphone, Tablet, Trash2, X } from 'lucide-react';
+import { Accessibility, CalendarDays, ClipboardCheck, FileText, Download, FileSpreadsheet, Gauge, History, ListChecks, Loader2, Monitor, Presentation, RotateCcw, Search, Smartphone, Tablet, Trash2, X } from 'lucide-react';
 import { normalizeUrl } from '@/lib/urls';
 import type { DiscoveredPage, PageResult } from '@/lib/types';
 import { runTests } from '@/lib/runner';
@@ -16,11 +16,13 @@ import type { ChecklistGroup, CheckLevel } from '@/lib/audit/checklist';
 const SHOW_CHECKLIST = process.env.NEXT_PUBLIC_SHOW_CHECKLIST === 'true';
 import { auditExcelBlob, buildRows, deviceText, pagesExcelBlob, type PageMeta } from '@/lib/audit/report';
 import { AUDIT_DEVICES, DEVICE_ORDER, DUMMY_FORM, type AuditCallResult, type AuditDevice, type AuditFinding, type AuditOptions, type AuditRow, type FormValues } from '@/lib/audit/types';
+import PageSourcePicker from './PageSourcePicker';
 import { Alert, Button, Card, Input, PanelHeader, cn, downloadBlob } from './ui';
 
-const AUDITS: { key: keyof AuditOptions; name: ChecklistGroup['audit']; desc: string; on: string; link: string }[] = [
+const AUDITS: { key: keyof AuditOptions; name: ChecklistGroup['audit'] | 'Accessibility'; desc: string; on: string; link: string }[] = [
   { key: 'ui', name: 'UI Audit', desc: 'Layout, typography, colours, images, responsiveness', on: 'border-pink-200 bg-pink-50/60', link: 'text-pink-600' },
   { key: 'functional', name: 'Functional Audit', desc: 'Links, menu, forms, newsletter, script errors', on: 'border-amber-200 bg-amber-50/60', link: 'text-amber-700' },
+  { key: 'accessibility', name: 'Accessibility', desc: 'WCAG 2.2 Level A & AA rules (contrast, labels, alt text, ARIA, keyboard)', on: 'border-sky-200 bg-sky-50/60', link: 'text-sky-700' },
   { key: 'suggestions', name: 'Suggestions', desc: 'What can be improved to engage users more', on: 'border-emerald-200 bg-emerald-50/60', link: 'text-emerald-700' },
 ];
 const DEVICE_ICON = { mobile: Smartphone, ipad: Tablet, desktop: Monitor };
@@ -107,7 +109,7 @@ export default function AuditTest() {
   const [homepage, setHomepage] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [devices, setDevices] = useState<Set<AuditDevice>>(new Set(DEVICE_ORDER));
-  const [options, setOptions] = useState<AuditOptions>({ ui: true, functional: true, suggestions: true });
+  const [options, setOptions] = useState<AuditOptions>({ ui: true, functional: true, suggestions: true, accessibility: true });
   const [open, setOpen] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [filter, setFilter] = useState('');
@@ -123,10 +125,11 @@ export default function AuditTest() {
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [rows, setRows] = useState<AuditRow[] | null>(null);
   const [failures, setFailures] = useState<string[]>([]);
-  const [tab, setTab] = useState<'defect' | 'suggestion'>('defect');
-  const [ran, setRan] = useState({ defects: true, suggestions: true });
+  const [tab, setTab] = useState<'defect' | 'suggestion' | 'a11y'>('defect');
+  const [ran, setRan] = useState<{ defects: boolean; suggestions: boolean; a11y?: boolean }>({ defects: true, suggestions: true });
   const [audited, setAudited] = useState<{ pages: { url: string; name: string }[]; devices: AuditDevice[] }>({ pages: [], devices: [] });
   const [includeSpeed, setIncludeSpeed] = useState(false);
+  const [includeA11y, setIncludeA11y] = useState(true);
   const [pptBusy, setPptBusy] = useState('');
   const speedRef = useRef<PageResult[] | null>(null); // page speed results reused for repeat downloads
   const savedRef = useRef<SavedAudit | null>(null); // the audit currently shown (as saved in this browser)
@@ -178,7 +181,9 @@ export default function AuditTest() {
       const speed = await getSpeed();
       setPptBusy('Creating PPT…');
       const { auditPptBlob } = await import('@/lib/audit/ppt');
-      const blob = await auditPptBlob({ site: homepage, rows, devices: audited.devices, pages: audited.pages, ran, speed, date: new Date() });
+      // Company logo from /public/brand (optional; a text badge is used if the file is missing).
+      const logo = await fetch('/brand/arista-logo.png').then((r) => (r.ok ? r.blob() : null)).then((b) => (b ? new Promise<string>((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result as string); fr.readAsDataURL(b); }) : undefined)).catch(() => undefined);
+      const blob = await auditPptBlob({ site: homepage, rows, devices: audited.devices, pages: audited.pages, ran, speed, date: new Date(), a11y: includeA11y && !!ran.a11y, logo });
       downloadBlob(blob, `website-health-report-${new URL(homepage).hostname}.pptx`);
     } catch (e) {
       setError(`The PPT could not be created: ${(e as Error).message}`);
@@ -270,14 +275,14 @@ export default function AuditTest() {
       }
     };
     await Promise.all([worker(), worker()]);
-    setRan({ defects: options.ui || options.functional, suggestions: options.suggestions });
+    setRan({ defects: options.ui || options.functional, suggestions: options.suggestions, a11y: !!options.accessibility });
     setAudited({ pages: list.map((p) => ({ url: p.url, name: p.name })), devices: devs });
     speedRef.current = null;
     const built = buildRows(findings, metas, list.map((p) => p.url));
     setRows(built);
     setFailures(errs);
     setRunning(false);
-    setTab(options.ui || options.functional ? 'defect' : 'suggestion');
+    setTab(options.ui || options.functional ? 'defect' : options.suggestions ? 'suggestion' : 'a11y');
     // Save to "Recent audits" (this browser only).
     if (!controller.signal.aborted && errs.length < tasks.length) {
       const rec: SavedAudit = {
@@ -286,7 +291,7 @@ export default function AuditTest() {
         homepage,
         pages: list.map((p) => ({ url: p.url, name: p.name })),
         devices: devs,
-        ran: { defects: options.ui || options.functional, suggestions: options.suggestions },
+        ran: { defects: options.ui || options.functional, suggestions: options.suggestions, a11y: !!options.accessibility },
         rows: built,
       };
       savedRef.current = rec;
@@ -348,29 +353,7 @@ export default function AuditTest() {
             Find Pages
           </Button>
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-slate-700">
-          <span className="font-semibold text-slate-800">Find pages from:</span>
-          <label className="flex items-center gap-2">
-            <input type="radio" checked={source === 'main'} onChange={() => setSource('main')} disabled={running} /> Main pages (header, footer &amp; inner links)
-          </label>
-          <label className="flex items-center gap-2">
-            <input type="radio" checked={source === 'sitemap'} onChange={() => setSource('sitemap')} disabled={running} /> Sitemap (all listed pages)
-          </label>
-          <span className="flex items-center gap-1">
-            <span className="mr-1 font-semibold text-slate-800">How many:</span>
-            {[15, 50, 100, 500].map((n) => (
-              <button
-                key={n}
-                type="button"
-                disabled={running}
-                onClick={() => setLimit(n)}
-                className={cn('rounded-md border px-2.5 py-1 text-xs font-semibold', limit === n ? 'border-sky-300 bg-sky-50 text-sky-700' : 'border-slate-200 text-slate-600 hover:bg-slate-50')}
-              >
-                {n === 500 ? 'All' : n}
-              </button>
-            ))}
-          </span>
-        </div>
+        <PageSourcePicker source={source} onSource={setSource} limit={limit} onLimit={setLimit} disabled={running} />
         {error && (
           <div className="mt-3">
             <Alert tone="error">{error}</Alert>
@@ -434,7 +417,7 @@ export default function AuditTest() {
 
             <div>
               <p className="mb-2 text-sm font-semibold text-slate-800">What to audit</p>
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 {AUDITS.map((a) => (
                   <div key={a.key} className={cn('rounded-xl border-2 p-3 transition', options[a.key] ? a.on : 'border-slate-200')}>
                     <label className="flex cursor-pointer items-start gap-2">
@@ -451,7 +434,7 @@ export default function AuditTest() {
                     )}
                     {SHOW_CHECKLIST && open === a.key && (
                       <div className="mt-2 max-h-72 overflow-y-auto">
-                        <Checks audit={a.name} />
+                        <Checks audit={a.name as ChecklistGroup['audit']} />
                       </div>
                     )}
                   </div>
@@ -534,36 +517,62 @@ export default function AuditTest() {
               Clear all
             </button>
           </div>
-          <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {history.map((a) => {
               const d = a.rows.filter((r) => r.kind === 'defect');
               const p1 = d.filter((r) => r.priority === 'P1').length;
               const active = openId === a.id && !!rows;
               return (
-                <div key={a.id} className={cn('flex items-start gap-3 rounded-xl border p-3 transition', active ? 'border-violet-300 bg-violet-50/70' : 'border-slate-200 bg-white hover:border-violet-200 hover:shadow-sm')}>
-                  <button type="button" className="min-w-0 flex-1 text-left" onClick={() => openSaved(a)} disabled={running}>
-                    <p className="truncate text-sm font-semibold text-slate-900">{new URL(a.homepage).hostname}</p>
-                    <p className="text-xs text-slate-500">
-                      {new Date(a.savedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · {a.pages.length} page(s)
-                    </p>
-                    <p className="mt-1 flex flex-wrap gap-1 text-[11px] font-semibold">
-                      {a.ran.defects && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-700">{d.length} defects</span>}
-                      {p1 > 0 && <span className="rounded bg-red-100 px-1.5 py-0.5 text-red-700">{p1} P1</span>}
-                      {a.ran.suggestions && <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-emerald-700">{a.rows.length - d.length} suggestions</span>}
-                      {a.speed && <span className="rounded bg-sky-100 px-1.5 py-0.5 text-sky-700">+ speed</span>}
-                    </p>
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Delete saved audit"
-                    className="text-slate-400 hover:text-red-600"
-                    onClick={async () => {
-                      await deleteAudit(a.id).catch(() => {});
-                      refreshHistory();
-                    }}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                <div
+                  key={a.id}
+                  className={cn(
+                    'group flex flex-col rounded-2xl border p-5 transition',
+                    active ? 'border-violet-300 bg-gradient-to-br from-violet-50 to-sky-50 shadow-md shadow-violet-100' : 'border-slate-200 bg-white hover:-translate-y-0.5 hover:border-violet-200 hover:shadow-lg hover:shadow-violet-100/60',
+                  )}
+                >
+                  <div className="flex items-start gap-3">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-400 to-violet-500 text-base font-bold uppercase text-white shadow-md shadow-violet-200">
+                      {new URL(a.homepage).hostname.replace(/^www\./, '')[0]}
+                    </span>
+                    <button type="button" className="min-w-0 flex-1 text-left" onClick={() => openSaved(a)} disabled={running}>
+                      <p className="truncate text-base font-bold text-slate-900" title={a.homepage}>
+                        {new URL(a.homepage).hostname.replace(/^www\./, '')}
+                      </p>
+                      <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+                        <span className="inline-flex items-center gap-1">
+                          <CalendarDays className="h-3.5 w-3.5 text-slate-400" />
+                          {new Date(a.savedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <FileText className="h-3.5 w-3.5 text-slate-400" /> {a.pages.length} page(s)
+                        </span>
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Delete saved audit"
+                      className="text-slate-400 hover:text-red-600"
+                      onClick={async () => {
+                        await deleteAudit(a.id).catch(() => {});
+                        refreshHistory();
+                      }}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                  {/* One-line footer: counts on the left, open link on the right */}
+                  <div className="mt-4 flex items-center gap-2 border-t border-slate-100 pt-3">
+                    <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden whitespace-nowrap text-[11px] font-semibold">
+                      {a.ran.defects && <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-slate-700">{d.length} defects</span>}
+                      {p1 > 0 && <span className="rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-red-700">{p1} P1</span>}
+                      {a.ran.suggestions && <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-emerald-700" title="Suggestions">{a.rows.filter((r) => r.kind === 'suggestion').length} sugg.</span>}
+                      {a.ran.a11y && <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-sky-700" title="Accessibility issues">{a.rows.filter((r) => r.kind === 'a11y').length} a11y</span>}
+                      {a.speed && <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-indigo-700">speed</span>}
+                    </div>
+                    <button type="button" onClick={() => openSaved(a)} disabled={running} className="shrink-0 text-xs font-semibold text-violet-600 hover:text-violet-800">
+                      {active ? 'Viewing ↓' : 'Open →'}
+                    </button>
+                  </div>
                 </div>
               );
             })}
@@ -580,6 +589,7 @@ export default function AuditTest() {
                 {[
                   ran.defects && `${count('defect')} defects (P1: ${count('defect', 'P1')}, P2: ${count('defect', 'P2')}, P3: ${count('defect', 'P3')})`,
                   ran.suggestions && `${count('suggestion')} suggestions`,
+                  ran.a11y && `${count('a11y')} accessibility issues`,
                 ]
                   .filter(Boolean)
                   .join(' · ')}
@@ -600,6 +610,17 @@ export default function AuditTest() {
               <input type="checkbox" className="accent-sky-600" checked={includeSpeed} onChange={() => setIncludeSpeed(!includeSpeed)} disabled={!!pptBusy} />
               <Gauge className="h-4 w-4 text-sky-600" /> Include Page Speed
             </label>
+            {ran.a11y && (
+              <label
+                className={cn(
+                  'inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border px-4 text-sm font-semibold shadow-sm transition',
+                  includeA11y ? 'border-sky-300 bg-sky-100 text-sky-800' : 'border-slate-200 bg-white text-slate-600 hover:border-sky-200',
+                )}
+              >
+                <input type="checkbox" className="accent-sky-600" checked={includeA11y} onChange={() => setIncludeA11y(!includeA11y)} disabled={!!pptBusy} />
+                <Accessibility className="h-4 w-4 text-sky-600" /> Accessibility in PPT
+              </label>
+            )}
             {pptBusy && (
               <span className="inline-flex h-10 items-center gap-2 px-2 text-xs font-medium text-sky-700">
                 <Loader2 className="h-4 w-4 animate-spin" /> {pptBusy}
@@ -623,9 +644,9 @@ export default function AuditTest() {
             </div>
           )}
           <div className="mt-4 flex gap-2 border-b border-slate-200">
-            {(['defect', 'suggestion'] as const).filter((k) => (k === 'defect' ? ran.defects : ran.suggestions)).map((k) => (
+            {(['defect', 'suggestion', 'a11y'] as const).filter((k) => (k === 'defect' ? ran.defects : k === 'a11y' ? !!ran.a11y : ran.suggestions)).map((k) => (
               <button key={k} type="button" onClick={() => setTab(k)} className={cn('-mb-px border-b-2 px-3 py-2 text-sm font-semibold', tab === k ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500')}>
-                {k === 'defect' ? `Functional & UI (${count('defect')})` : `Suggestions (${count('suggestion')})`}
+                {k === 'defect' ? `Functional & UI (${count('defect')})` : k === 'a11y' ? `Accessibility (${count('a11y')})` : `Suggestions (${count('suggestion')})`}
               </button>
             ))}
           </div>
@@ -633,7 +654,7 @@ export default function AuditTest() {
             <table className="w-full min-w-[760px] text-left text-xs">
               <thead className="bg-green-700 text-white">
                 <tr>
-                  {(tab === 'defect' ? ['Defect ID', 'Page URL', 'Description', 'Evidence', 'Device', 'Browser', 'UI/Functional', 'Priority'] : ['Sr. No.', 'Page/Module', 'Suggestions', 'Screenshot', 'Priority']).map((h) => (
+                  {(tab === 'a11y' ? ['ID', 'Page URL', 'WCAG', 'Level', 'Issue', 'Standard (required)', 'Current implementation', 'How to improve', 'Evidence', 'Device', 'Priority'] : tab === 'defect' ? ['Defect ID', 'Page URL', 'Description', 'Evidence', 'Device', 'Browser', 'UI/Functional', 'Priority'] : ['Sr. No.', 'Page/Module', 'Suggestions', 'Screenshot', 'Priority']).map((h) => (
                     <th key={h} className="px-2 py-2 font-semibold">
                       {h}
                     </th>
@@ -663,6 +684,22 @@ export default function AuditTest() {
                       <span className={cn('rounded px-2 py-0.5 font-bold', PRIORITY_CLS[r.priority])}>{r.priority}</span>
                     </td>
                   );
+                  if (tab === 'a11y')
+                    return (
+                      <tr key={r.id} className="border-b border-slate-100">
+                        <td className="px-2 py-2 align-top font-semibold">{r.id}</td>
+                        <td className="max-w-[160px] break-all px-2 py-2 align-top text-slate-600">{r.pageUrl}</td>
+                        <td className="px-2 py-2 align-top">{r.a11y?.criterion}</td>
+                        <td className="px-2 py-2 align-top font-semibold">{r.a11y?.level}</td>
+                        <td className="px-2 py-2 align-top text-slate-800">{r.module}</td>
+                        <td className="px-2 py-2 align-top text-slate-600">{r.a11y?.standard}</td>
+                        <td className="max-w-[220px] break-words px-2 py-2 align-top text-slate-600">{r.a11y?.current}</td>
+                        <td className="max-w-[220px] break-words px-2 py-2 align-top text-slate-600">{r.a11y?.fix}</td>
+                        {ev}
+                        <td className="px-2 py-2 align-top">{deviceText(r)}</td>
+                        {pr}
+                      </tr>
+                    );
                   return tab === 'defect' ? (
                     <tr key={r.id} className="border-b border-slate-100">
                       <td className="px-2 py-2 align-top font-semibold">{r.id}</td>

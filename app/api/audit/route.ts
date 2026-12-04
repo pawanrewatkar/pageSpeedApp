@@ -23,7 +23,7 @@ export async function POST(request: Request) {
     isHome: !!b.isHome,
     device: b.device as AuditDevice,
     phase: b.phase === 'forms' ? 'forms' : 'page',
-    options: { ui: !!b.options?.ui, functional: !!b.options?.functional, suggestions: !!b.options?.suggestions },
+    options: { ui: !!b.options?.ui, functional: !!b.options?.functional, suggestions: !!b.options?.suggestions, accessibility: !!b.options?.accessibility },
     form: { name: str(b.form?.name, 80), email: str(b.form?.email, 120), phone: str(b.form?.phone, 30), message: str(b.form?.message, 500) },
     checkLinks: !!b.checkLinks,
   };

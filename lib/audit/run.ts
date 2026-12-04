@@ -4,7 +4,9 @@ import { assertPublicHost } from '@/lib/discover';
 import { isPrivateHost } from '@/lib/urls';
 import { launchBrowser } from './browser';
 import { describe, type RawIssue } from './describe';
-import { AUTO_SCROLL, CLOSE_POPUPS, FILL_FORM, FIND_FORMS, FORM_STATE, HIGHLIGHT, MENU_PROBE, PAGE_CHECKS, VISIBLE_LINKS } from './inpage';
+import fs from 'node:fs';
+import path from 'node:path';
+import { AUTO_SCROLL, CLOSE_POPUPS, FILL_FORM, FIND_FORMS, FORM_STATE, HIGHLIGHT, ICON_TARGETS, MENU_PROBE, PAGE_CHECKS, POPUP_CHECK, POPUP_MARK, VISIBLE_LINKS } from './inpage';
 import { AUDIT_DEVICES, type AuditCallResult, type AuditFinding, type AuditRequest } from './types';
 
 const MAX_SHOTS = 8;
@@ -58,7 +60,7 @@ async function snap(page: Page, ref: string | null): Promise<string | undefined>
     if (!ok) await page.evaluate('scrollTo(0, 0)');
     await page.waitForTimeout(250);
     const buf = await page.screenshot({ type: 'jpeg', quality: 50 });
-    await page.evaluate("document.getElementById('__qa_box')?.remove()");
+    await page.evaluate("document.querySelectorAll('.__qa_box').forEach((b) => b.remove())");
     return buf.toString('base64');
   } catch {
     return undefined;
@@ -174,15 +176,103 @@ async function pagePhase(browser: Browser, req: AuditRequest, deadline: number):
   const withShots: { issue: RawIssue; shot?: string }[] = [];
   let shots = 0;
   for (const { issue } of order) {
-    const shot = shots < MAX_SHOTS && Date.now() < deadline - 4000 ? await snap(page, issue.ref) : undefined;
+    const shot = shots < MAX_SHOTS && Date.now() < deadline - 4000 ? await snap(page, (issue.data.refs as string) || issue.ref) : undefined;
     if (shot) shots++;
     withShots.push({ issue, shot });
   }
+  // Icon pop-ups: click icons in the content and check the pop-up fits (UI audit).
+  if (req.options.ui) withShots.push(...(await checkIconPopups(page, deadline).catch(() => [])));
   // Menu last, so an open menu never covers the other screenshots.
   if (req.options.functional && AUDIT_DEVICES[req.device].mobile) {
     for (const issue of await checkMenu(page).catch(() => [])) withShots.push({ issue, shot: await snap(page, issue.ref) });
   }
-  return { findings: finalize(withShots, req), meta: r.meta };
+  const findings = finalize(withShots, req);
+  if (req.options.accessibility && Date.now() < deadline - 6000) findings.push(...(await checkA11y(page, req).catch(() => [])));
+  return { findings, meta: r.meta };
+}
+
+async function checkIconPopups(page: Page, deadline: number): Promise<{ issue: RawIssue; shot?: string }[]> {
+  const out: { issue: RawIssue; shot?: string }[] = [];
+  const targets = await ev<{ ref: string; label: string }[]>(page, ICON_TARGETS).catch(() => []);
+  const start = page.url();
+  for (const t of targets) {
+    if (Date.now() > deadline - 10_000) break;
+    await ev(page, POPUP_MARK).catch(() => {});
+    const clicked = await page.locator(`[data-qa-i="${t.ref}"]`).click({ timeout: 2000 }).then(() => true).catch(() => false);
+    if (!clicked) continue;
+    await page.waitForTimeout(800);
+    if (page.url() !== start) {
+      await page.goBack().catch(() => {});
+      await page.waitForTimeout(800);
+      continue;
+    }
+    const res = await ev<{ probs: string[]; refs: string } | null>(page, POPUP_CHECK).catch(() => null);
+    if (res && res.probs.length) {
+      const issue: RawIssue = { check: 'popup-fit', ref: res.refs.split(',')[0], label: t.label, section: 'main', data: { trigger: t.label, problems: res.probs.join('; '), refs: res.refs, href: t.label } };
+      out.push({ issue, shot: await snap(page, res.refs) });
+    }
+    await page.keyboard.press('Escape').catch(() => {});
+    await ev(page, CLOSE_POPUPS).catch(() => 0);
+    await page.waitForTimeout(300);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- accessibility (axe-core, WCAG 2.x A + AA)
+
+let AXE: string | null = null;
+const axeSource = () => (AXE ??= fs.readFileSync(path.join(process.cwd(), 'node_modules/axe-core/axe.min.js'), 'utf8'));
+const IMPACT: Record<string, AuditFinding['priority']> = { critical: 'P1', serious: 'P1', moderate: 'P2', minor: 'P3' };
+
+interface AxeViolation {
+  id: string;
+  impact: string;
+  help: string;
+  description: string;
+  helpUrl: string;
+  tags: string[];
+  count: number;
+  nodes: { ref: string | null; target: string; html: string; summary: string }[];
+}
+
+async function checkA11y(page: Page, req: AuditRequest): Promise<AuditFinding[]> {
+  await page.evaluate(axeSource());
+  const violations = await ev<AxeViolation[]>(page, `(async () => {
+    const r = await axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] }, resultTypes: ['violations'] });
+    return r.violations.map((v) => ({ id: v.id, impact: v.impact || 'moderate', help: v.help, description: v.description, helpUrl: v.helpUrl, tags: v.tags, count: v.nodes.length,
+      nodes: v.nodes.slice(0, 3).map((n) => { const el = typeof n.target[0] === 'string' ? document.querySelector(n.target[0]) : null; let ref = null; if (el) { if (!el.dataset.qaI) el.dataset.qaI = 'ax' + Math.random().toString(36).slice(2, 8); ref = el.dataset.qaI; } return { ref, target: n.target.join(' '), html: n.html.slice(0, 180), summary: n.failureSummary || '' }; }) }));
+  })()`);
+  const out: AuditFinding[] = [];
+  for (const v of violations.slice(0, 15)) {
+    const sc = v.tags.filter((t) => /^wcag\d{3,4}$/.test(t)).map((t) => { const d = t.slice(4); return `${d[0]}.${d[1]}.${d.slice(2)}`; });
+    const level = v.tags.some((t) => /^wcag2\d?aa$/.test(t)) ? 'AA' : 'A';
+    const n = v.nodes[0];
+    const current = n ? n.summary.replace(/^Fix (any|all) of the following:\s*/i, '').replace(/\n\s*/g, ' ').slice(0, 400) : '';
+    const refs = v.nodes.map((x) => x.ref).filter(Boolean).join(',');
+    out.push({
+      check: 'a11y',
+      key: `a11y|${v.id}|${req.url}`,
+      kind: 'a11y',
+      type: 'UI',
+      module: v.help,
+      description: `${v.help} – ${v.count} element(s) on the ${req.pageName} page.`,
+      priority: IMPACT[v.impact] || 'P2',
+      pageUrl: req.url,
+      pageName: req.pageName,
+      device: req.device,
+      a11y: {
+        criterion: sc.length ? sc.join(', ') : 'Best practice',
+        level,
+        // Remove the audit's own marker attributes from the selector / HTML shown in the report.
+        element: n ? `${n.target}  ${n.html}`.replace(/\[data-qa-[ip]="[^"]*"\]|\s?data-qa-[ip]="[^"]*"/g, '') : '',
+        standard: v.description,
+        current: `${v.count} element(s) fail this rule. ${current}`,
+        fix: `${v.help}. Update every affected element so it meets WCAG ${level}. Guidance: ${v.helpUrl}`,
+      },
+      shot: refs ? await snap(page, refs) : undefined,
+    });
+  }
+  return out;
 }
 
 interface FormState {

@@ -5,7 +5,8 @@ import { Globe, Play, ScanSearch } from 'lucide-react';
 import type { DiscoveryResult } from '@/lib/discover';
 import { normalizeUrl } from '@/lib/urls';
 import { PAGE_TYPE_LABEL, type PageInput, type PageType } from '@/lib/types';
-import { Alert, Button, Card, Input, PanelHeader, cn } from './ui';
+import PageSourcePicker from './PageSourcePicker';
+import { Alert, Button, Card, Input, PanelHeader } from './ui';
 
 export default function WebsiteTest({
   disabled,
@@ -70,28 +71,7 @@ export default function WebsiteTest({
           {loading ? 'Discovering…' : 'Discover Pages'}
         </Button>
       </form>
-      <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-slate-700">
-        <span className="font-semibold text-slate-800">Find pages from:</span>
-        <label className="flex items-center gap-2">
-          <input type="radio" checked={source === 'main'} onChange={() => setSource('main')} /> Main pages (header, footer &amp; inner links)
-        </label>
-        <label className="flex items-center gap-2">
-          <input type="radio" checked={source === 'sitemap'} onChange={() => setSource('sitemap')} /> Sitemap (all listed pages)
-        </label>
-        <span className="flex items-center gap-1">
-          <span className="mr-1 font-semibold text-slate-800">How many:</span>
-          {[15, 50, 100, 500].map((n) => (
-            <button
-              key={n}
-              type="button"
-              onClick={() => setLimit(n)}
-              className={cn('rounded-md border px-2.5 py-1 text-xs font-semibold', limit === n ? 'border-sky-300 bg-sky-50 text-sky-700' : 'border-slate-200 text-slate-600 hover:bg-slate-50')}
-            >
-              {n === 500 ? 'All' : n}
-            </button>
-          ))}
-        </span>
-      </div>
+      <PageSourcePicker source={source} onSource={setSource} limit={limit} onLimit={setLimit} />
       {limit > 15 && <p className="mt-2 text-xs text-amber-700">⚠ Each page uses 2 Google PageSpeed API calls (Mobile + Desktop) and takes about 30–60 seconds.</p>}
       {error && <div className="mt-3"><Alert tone="error">{error}</Alert></div>}
 

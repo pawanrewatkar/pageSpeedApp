@@ -3,7 +3,7 @@ import { impactOf } from './impact';
 import { deviceText } from './report';
 import { AUDIT_DEVICES, type AuditDevice, type AuditRow } from './types';
 
-const C = { ink: '1E293B', muted: '64748B', line: 'E2E8F0', brand: '4F46E5', soft: 'EEF2FF', link: '1155CC', P1: 'EF4444', P2: 'F59E0B', P3: '22C55E' };
+const C = { ink: '1E293B', muted: '64748B', line: 'E2E8F0', brand: '0B3C61', soft: 'E8F2FA', link: '1155CC', P1: 'EF4444', P2: 'F59E0B', P3: '22C55E' };
 const FONT = 'Calibri';
 const W = 13.33;
 
@@ -15,6 +15,10 @@ export interface PptInput {
   ran: { defects: boolean; suggestions: boolean };
   speed?: PageResult[];
   date: Date;
+  /** Include the accessibility (WCAG) section. */
+  a11y?: boolean;
+  /** Company logo as a data URL (PNG/JPG). */
+  logo?: string;
 }
 
 type Slide = ReturnType<InstanceType<typeof import('pptxgenjs').default>['addSlide']>;
@@ -44,68 +48,169 @@ export async function auditPptBlob(input: PptInput): Promise<Blob> {
     plan.push({ kind, build });
     for (const id of ids) if (!at.has(id)) at.set(id, plan.length);
   };
-  const header = (s: Slide, title: string, color = C.brand) => {
+  // ---- Arista brand theme (navy, sky blue, orange accent)
+  const B = { navy: '0B3C61', mid: '24557A', sky: '3B9AD0', orange: 'F5A623', pale: 'CFE8F7' };
+  const TAG = 'Delivering Best Results Every Day';
+  const LOGO_RATIO = 0.862; // width / height of public/brand/arista-logo.png
+  /** Company logo: the real image when provided, otherwise an "Arista" badge. */
+  const logo = (s: Slide, x: number, y: number, size: number, circle = true) => {
+    if (circle) s.addShape('ellipse', { x, y, w: size, h: size, fill: { color: 'FFFFFF' }, line: { color: B.sky, width: Math.max(1, size * 2.5) } });
+    const pad = circle ? size * 0.18 : 0;
+    const ih = size - pad * 2, iw = ih * LOGO_RATIO;
+    if (input.logo) s.addImage({ data: input.logo, x: x + (size - iw) / 2, y: y + pad, w: iw, h: ih });
+    else s.addText([{ text: 'Arista', options: { fontSize: Math.round(size * 13), bold: true, color: B.navy, breakLine: true } }, { text: 'Systems Pvt. Ltd.', options: { fontSize: Math.max(5, Math.round(size * 4.5)), color: '475569' } }], { x, y, w: size, h: size, align: 'center', valign: 'middle', fontFace: FONT });
+  };
+  const arcs = (s: Slide, cx: number, cy: number, radii: number[]) => {
+    for (const r of radii) s.addShape('ellipse', { x: cx - r, y: cy - r, w: r * 2, h: r * 2, fill: { color: B.navy, transparency: 100 }, line: { color: '3E6A8F', width: 1 } });
+  };
+  const header = (s: Slide, title: string, color = B.sky) => {
     s.background = { color: 'FFFFFF' };
-    s.addShape('rect', { x: 0, y: 0, w: W, h: 0.95, fill: { color: 'F8FAFC' } });
-    s.addShape('rect', { x: 0, y: 0, w: 0.18, h: 0.95, fill: { color } });
-    s.addShape('ellipse', { x: W - 1.6, y: -0.9, w: 2.4, h: 2.4, fill: { color, transparency: 88 }, line: { color, transparency: 100 } });
-    s.addText(title, { x: 0.45, y: 0.17, w: W - 2.4, h: 0.62, fontFace: FONT, fontSize: 26, bold: true, color: C.ink });
-    s.addShape('line', { x: 0, y: 0.95, w: W, h: 0, line: { color: C.line, width: 1 } });
-    s.addText(`Website Health Report · ${host}`, { x: 0.45, y: 7.05, w: 8, h: 0.3, fontFace: FONT, fontSize: 9, color: C.muted });
-    s.addText(String(slideNo), { x: W - 0.9, y: 7.0, w: 0.5, h: 0.35, align: 'right', fontFace: FONT, fontSize: 10, bold: true, color });
+    s.addShape('rect', { x: 0, y: 0, w: W, h: 0.12, fill: { color: B.navy } });
+    s.addShape('rect', { x: 0.45, y: 0.32, w: 0.09, h: 0.6, fill: { color } });
+    s.addText(title, { x: 0.65, y: 0.27, w: W - 2.6, h: 0.7, fontFace: FONT, fontSize: 26, bold: true, color: B.navy });
+    s.addShape('line', { x: 0.45, y: 6.88, w: W - 0.9, h: 0, line: { color: C.line, width: 0.75 } });
+    logo(s, 0.45, 6.95, 0.42, false);
+    s.addText(`Arista Systems Pvt. Ltd.  |  ${TAG}  |  Website Health Report · ${host}`, { x: 1.0, y: 6.97, w: 9, h: 0.35, fontFace: FONT, fontSize: 9, color: B.navy });
+    s.addShape('ellipse', { x: W - 0.95, y: 6.93, w: 0.45, h: 0.45, fill: { color: B.navy } });
+    s.addText(String(slideNo), { x: W - 0.95, y: 6.93, w: 0.45, h: 0.45, align: 'center', valign: 'middle', fontFace: FONT, fontSize: 10, bold: true, color: 'FFFFFF' });
   };
   let slideNo = 0;
-  // Full-colour section divider (big count + meaning of the priority).
-  const divider = (id: string, title: string, count: number | string, note: string, color: string) =>
+  let secNo = 0;
+  // Section divider in the Arista style: navy, SECTION 0X, big title, arcs and orange dot.
+  const divider = (id: string, title: string, count: number | string, note: string, color: string) => {
+    const n = String(++secNo).padStart(2, '0');
     add('divider', (s) => {
-      s.background = { color };
-      s.addShape('ellipse', { x: 8.6, y: -1.4, w: 6.5, h: 6.5, fill: { color: 'FFFFFF', transparency: 88 }, line: { color: 'FFFFFF', transparency: 100 } });
-      s.addShape('ellipse', { x: 10.4, y: 4.4, w: 4, h: 4, fill: { color: 'FFFFFF', transparency: 92 }, line: { color: 'FFFFFF', transparency: 100 } });
-      s.addText(String(count), { x: 0.9, y: 1.5, w: 5, h: 2, fontFace: FONT, fontSize: 120, bold: true, color: 'FFFFFF' });
-      s.addText(title, { x: 0.9, y: 3.6, w: 10, h: 0.9, fontFace: FONT, fontSize: 40, bold: true, color: 'FFFFFF' });
-      s.addText(note, { x: 0.9, y: 4.5, w: 9, h: 1, fontFace: FONT, fontSize: 18, color: 'FFFFFF', transparency: 10 });
+      s.background = { color: B.navy };
+      logo(s, 0.6, 0.45, 0.85);
+      s.addText(`SECTION ${n}`, { x: 0.9, y: 2.0, w: 6, h: 0.4, fontFace: FONT, fontSize: 13, bold: true, color: B.sky, charSpacing: 5 });
+      s.addText(title, { x: 0.9, y: 2.45, w: 9.5, h: 1.2, fontFace: FONT, fontSize: 44, bold: true, color: 'FFFFFF' });
+      s.addText(note, { x: 0.9, y: 3.85, w: 8.5, h: 0.8, fontFace: FONT, fontSize: 18, color: B.pale });
+      s.addShape('roundRect', { x: 0.9, y: 4.9, w: 2.3, h: 0.6, fill: { color }, rectRadius: 0.3 });
+      s.addText(`${count} item(s)`, { x: 0.9, y: 4.9, w: 2.3, h: 0.6, align: 'center', valign: 'middle', fontFace: FONT, fontSize: 16, bold: true, color: 'FFFFFF' });
     }, [id]);
+  };
   const link = (text: string, target: { url?: string; slide?: number }, size = 11) => ({ text, options: { hyperlink: target.url ? { url: target.url } : { slide: target.slide! }, color: C.link, underline: { style: 'sng' as const }, fontSize: size } });
   const pageLinks = (r: AuditRow, size = 11) =>
     r.pageUrl.split('\n').flatMap((u, i, a) => [link(u, { url: u }, size), ...(i < a.length - 1 ? [{ text: '\n', options: { fontSize: size } }] : [])]);
   const shotLinks = (r: AuditRow, size = 11) =>
     r.shots.flatMap((sh, i) => [link(`${AUDIT_DEVICES[sh.device].label} – View screenshot`, { slide: at.get(`shot:${r.id}:${sh.device}`)! }, size), ...(i < r.shots.length - 1 ? [{ text: '   ', options: { fontSize: size } }] : [])]);
 
-  // Title
+  // Title (Arista corporate cover)
   add('title', (s) => {
-    s.background = { color: '1E1B4B' };
-    s.addShape('ellipse', { x: 8.2, y: -2.2, w: 7.5, h: 7.5, fill: { color: '6366F1', transparency: 55 }, line: { color: '6366F1', transparency: 100 } });
-    s.addShape('ellipse', { x: 10.6, y: 3.6, w: 4.6, h: 4.6, fill: { color: 'EC4899', transparency: 60 }, line: { color: 'EC4899', transparency: 100 } });
-    s.addShape('ellipse', { x: 7.4, y: 4.6, w: 2.2, h: 2.2, fill: { color: '22D3EE', transparency: 55 }, line: { color: '22D3EE', transparency: 100 } });
-    s.addShape('rect', { x: 0.9, y: 1.9, w: 1.2, h: 0.08, fill: { color: '22D3EE' } });
-    s.addText('WEBSITE HEALTH REPORT', { x: 0.9, y: 2.05, w: 9, h: 0.5, fontFace: FONT, fontSize: 16, bold: true, color: 'A5B4FC', charSpacing: 4 });
-    s.addText(host, { x: 0.9, y: 2.55, w: 9, h: 1.2, fontFace: FONT, fontSize: 48, bold: true, color: 'FFFFFF' });
-    const lw = Math.min(8, 0.6 + input.site.length * 0.12);
-    s.addShape('roundRect', { x: 0.9, y: 3.72, w: lw, h: 0.48, fill: { color: 'E0E7FF' }, line: { color: 'E0E7FF' }, rectRadius: 0.24 });
-    s.addText([link(input.site, { url: input.site }, 15)], { x: 0.9, y: 3.72, w: lw, h: 0.48, align: 'center', valign: 'middle', fontFace: FONT });
-    const chip = (t: string, x: number, w: number) => {
-      s.addShape('roundRect', { x, y: 4.55, w, h: 0.5, fill: { color: 'FFFFFF', transparency: 85 }, line: { color: 'FFFFFF', transparency: 70 }, rectRadius: 0.25 });
-      s.addText(t, { x, y: 4.55, w, h: 0.5, align: 'center', fontFace: FONT, fontSize: 13, color: 'FFFFFF' });
-    };
-    chip(input.date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }), 0.9, 2.1);
-    chip(input.devices.map((d) => AUDIT_DEVICES[d].label).join(' · '), 3.15, 2.9);
-    chip(`${input.pages.length} page(s)`, 6.2, 1.6);
-    s.addText('Prepared with Website Health Analyzer', { x: 0.9, y: 6.6, w: 9, h: 0.4, fontFace: FONT, fontSize: 12, color: 'A5B4FC' });
+    s.background = { color: B.navy };
+    arcs(s, 9.75, 3.75, [3.3]);
+    s.addShape('ellipse', { x: 7.45, y: 1.45, w: 4.6, h: 4.6, fill: { color: B.mid } });
+    logo(s, 8.15, 2.15, 3.2);
+    s.addShape('ellipse', { x: 11.75, y: 1.05, w: 0.32, h: 0.32, fill: { color: B.sky } });
+    s.addShape('ellipse', { x: 6.9, y: 5.65, w: 0.5, h: 0.5, fill: { color: B.orange } });
+    s.addText('ARISTA SYSTEMS PVT. LTD.', { x: 0.8, y: 1.45, w: 6.5, h: 0.4, fontFace: FONT, fontSize: 13, bold: true, color: B.sky, charSpacing: 5 });
+    s.addText('Website Health Report', { x: 0.8, y: 1.9, w: 6.6, h: 1.5, fontFace: FONT, fontSize: 40, bold: true, color: 'FFFFFF', valign: 'top' });
+    s.addText(host, { x: 0.8, y: 3.45, w: 6.6, h: 0.6, fontFace: FONT, fontSize: 22, color: B.pale });
+    s.addText([link(input.site, { url: input.site }, 12)], { x: 0.8, y: 4.05, w: 6.6, h: 0.35, fontFace: FONT });
+    s.addText(
+      [
+        { text: `Devices: ${input.devices.map((d) => AUDIT_DEVICES[d].label).join(', ')}  |  ${input.pages.length} page(s)`, options: { breakLine: true } },
+        { text: input.date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) },
+      ],
+      { x: 0.8, y: 4.65, w: 6.6, h: 0.8, fontFace: FONT, fontSize: 13, color: 'FFFFFF', valign: 'top', paraSpaceAfter: 6 },
+    );
+    s.addText(TAG, { x: 0.8, y: 6.35, w: 6, h: 0.35, fontFace: FONT, fontSize: 12, italic: true, color: B.sky });
   });
 
-  // Contents (filled after planning)
+  // Contents (Arista agenda layout; filled after planning)
+  const a11yRows = input.a11y ? input.rows.filter((r) => r.kind === 'a11y') : [];
   const sections: [string, string][] = [['summary', 'Executive summary'], ['scope', 'What we audited']];
   if (input.ran.defects) sections.push(['P1', `P1 – Critical issues (${p1.length})`], ['P2', `P2 – Important issues (${p2.length})`], ['P3', `P3 – Minor issues (${p3.length})`]);
   if (input.ran.suggestions) sections.push(['sugg', `Suggestions (${sugg.length})`]);
+  if (input.a11y) sections.push(['a11y', `Accessibility – WCAG A & AA (${a11yRows.length})`]);
   if (speedPages.length) sections.push(['speed', 'Page speed results']);
   sections.push(['next', 'Next steps']);
   add('toc', (s) => {
-    header(s, 'Contents');
+    s.background = { color: 'FFFFFF' };
+    s.addShape('rect', { x: 0, y: 0, w: 4.4, h: 7.5, fill: { color: B.navy } });
+    arcs(s, 3.25, 6.35, [0.95, 0.65]);
+    s.addShape('ellipse', { x: 2.9, y: 6.0, w: 0.7, h: 0.7, fill: { color: B.mid } });
+    s.addText('Contents', { x: 0.65, y: 0.9, w: 3.5, h: 0.9, fontFace: FONT, fontSize: 36, bold: true, color: 'FFFFFF' });
+    s.addText([{ text: 'Website Health Report', options: { breakLine: true } }, { text: host, options: { breakLine: true } }, { text: input.date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) }], { x: 0.65, y: 2.3, w: 3.5, h: 1.2, fontFace: FONT, fontSize: 14, color: B.pale, valign: 'top' });
+    logo(s, 0.65, 6.0, 0.95);
     s.addText(
       sections.map(([id, label], i) => ({ ...link(`${i + 1}.  ${label}`, { slide: at.get(id) || 1 }, 20), options: { ...link('', { slide: at.get(id) || 1 }, 20).options, breakLine: true } })),
-      { x: 0.8, y: 1.3, w: 11, h: 5.2, fontFace: FONT, valign: 'top', paraSpaceAfter: 10 },
+      { x: 5.0, y: 1.0, w: 7.8, h: 5.4, fontFace: FONT, valign: 'middle', paraSpaceAfter: 12 },
     );
+    s.addText(`Arista Systems Pvt. Ltd.  |  ${TAG}`, { x: 5.0, y: 6.95, w: 6, h: 0.35, fontFace: FONT, fontSize: 9, color: B.navy });
+    s.addShape('ellipse', { x: W - 0.95, y: 6.9, w: 0.45, h: 0.45, fill: { color: B.navy } });
+    s.addText(String(slideNo), { x: W - 0.95, y: 6.9, w: 0.45, h: 0.45, align: 'center', valign: 'middle', fontFace: FONT, fontSize: 10, bold: true, color: 'FFFFFF' });
   });
+
+  // Accessibility section (optional): divider, introduction, then 2 issue cards per slide.
+  const a11ySection = () => {
+    divider('a11y', 'Accessibility', a11yRows.length, 'Checked against WCAG 2.0, 2.1 and 2.2 – Level A and AA', B.sky);
+    add('a11yIntro', (s) => {
+      header(s, 'About the accessibility check');
+      const lvl = (l: string) => a11yRows.filter((r) => r.a11y?.level === l).length;
+      s.addText(
+        [
+          { text: 'What is WCAG?', options: { bold: true, color: B.navy, fontSize: 15, breakLine: true } },
+          { text: 'The Web Content Accessibility Guidelines are the international standard for making websites usable by everyone, including people with visual, hearing, motor or cognitive disabilities.', options: { fontSize: 13, breakLine: true } },
+          { text: ' ', options: { fontSize: 6, breakLine: true } },
+          { text: 'Level A – essential', options: { bold: true, color: B.navy, fontSize: 14, breakLine: true } },
+          { text: 'The minimum requirements; without them some users cannot use the site at all.', options: { fontSize: 13, breakLine: true } },
+          { text: 'Level AA – recommended standard', options: { bold: true, color: B.navy, fontSize: 14, breakLine: true } },
+          { text: 'The level most laws and policies require (e.g. ADA, European Accessibility Act).', options: { fontSize: 13, breakLine: true } },
+          { text: ' ', options: { fontSize: 6, breakLine: true } },
+          { text: 'Why it matters', options: { bold: true, color: B.navy, fontSize: 14, breakLine: true } },
+          { text: 'More customers can use the site, lower legal risk, and better SEO and usability for everyone.', options: { fontSize: 13, breakLine: true } },
+          { text: 'How we tested: automated WCAG rules (axe-core) on every audited page and device.', options: { fontSize: 11, italic: true, color: C.muted } },
+        ],
+        { x: 0.6, y: 1.2, w: 6.4, h: 5.5, fontFace: FONT, color: C.ink, valign: 'top' },
+      );
+      const cards: [string, number, string][] = [['Total issues', a11yRows.length, B.navy], ['Level A', lvl('A'), B.sky], ['Level AA', lvl('AA'), B.orange]];
+      cards.forEach(([label, n, col], i) => {
+        const x = 7.4 + i * 1.85;
+        s.addShape('roundRect', { x, y: 1.25, w: 1.7, h: 1.45, fill: { color: 'F8FAFC' }, line: { color: col, width: 1.5 }, rectRadius: 0.1 });
+        s.addText(String(n), { x, y: 1.35, w: 1.7, h: 0.8, align: 'center', fontFace: FONT, fontSize: 32, bold: true, color: col });
+        s.addText(label, { x, y: 2.15, w: 1.7, h: 0.4, align: 'center', fontFace: FONT, fontSize: 11, bold: true, color: C.ink });
+      });
+      if (a11yRows.length) {
+        const pr = (p: string) => a11yRows.filter((r) => r.priority === p).length;
+        s.addChart('doughnut', [{ name: 'Priority', labels: ['P1 Critical', 'P2 Important', 'P3 Minor'], values: [pr('P1'), pr('P2'), pr('P3')] }], {
+          x: 7.4, y: 2.9, w: 5.4, h: 3.8, holeSize: 55, chartColors: [C.P1, C.P2, C.P3], showPercent: true, showLegend: true, legendPos: 'r', legendFontSize: 11, dataLabelColor: 'FFFFFF', showTitle: true, title: 'Accessibility issues by priority', titleFontSize: 13, titleColor: B.navy,
+        });
+      }
+    });
+    chunk(a11yRows, 2).forEach((part) =>
+      add('a11yCards', (s) => {
+        header(s, 'Accessibility issues (WCAG)', B.sky);
+        part.forEach((r, k) => {
+          const y = 1.2 + k * 2.8;
+          const col = C[r.priority as 'P1'];
+          s.addShape('roundRect', { x: 0.45, y, w: W - 0.9, h: 2.6, fill: { color: 'F8FAFC' }, line: { color: C.line, width: 1 }, rectRadius: 0.1 });
+          s.addShape('rect', { x: 0.45, y, w: 0.1, h: 2.6, fill: { color: col } });
+          s.addText(`${r.id}  ·  ${r.module}`, { x: 0.75, y: y + 0.12, w: 8.6, h: 0.45, fontFace: FONT, fontSize: 15, bold: true, color: B.navy });
+          const badge = (t: string, x: number, w: number, c: string) => {
+            s.addShape('roundRect', { x, y: y + 0.15, w, h: 0.38, fill: { color: c }, rectRadius: 0.19 });
+            s.addText(t, { x, y: y + 0.15, w, h: 0.38, align: 'center', valign: 'middle', fontFace: FONT, fontSize: 10, bold: true, color: 'FFFFFF' });
+          };
+          badge(`WCAG ${r.a11y?.criterion ?? ''}`.slice(0, 22), 9.5, 1.75, B.navy);
+          badge(`Level ${r.a11y?.level ?? ''}`, 11.32, 0.85, B.sky);
+          badge(r.priority, 12.22, 0.55, col);
+          const cut = (t = '', n = 230) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+          s.addText(
+            [
+              { text: 'What we found  ', options: { bold: true, color: 'DC2626', fontSize: 11 } },
+              { text: cut(r.a11y?.current), options: { fontSize: 11, breakLine: true } },
+              { text: 'WCAG requires  ', options: { bold: true, color: B.navy, fontSize: 11 } },
+              { text: cut(r.a11y?.standard, 180), options: { fontSize: 11, breakLine: true } },
+              { text: 'How to improve  ', options: { bold: true, color: '16A34A', fontSize: 11 } },
+              { text: cut(r.a11y?.fix?.split(' Guidance:')[0], 180), options: { fontSize: 11 } },
+            ],
+            { x: 0.75, y: y + 0.6, w: W - 1.4, h: 1.45, fontFace: FONT, color: C.ink, valign: 'top', paraSpaceAfter: 3 },
+          );
+          s.addText([{ text: `${deviceText(r)}  ·  `, options: { fontSize: 10, color: C.muted } }, ...pageLinks(r, 10).slice(0, 1), ...(r.shots.length ? [{ text: '   ', options: { fontSize: 10 } }, ...shotLinks(r, 10)] : [])], { x: 0.75, y: y + 2.08, w: W - 1.4, h: 0.4, fontFace: FONT });
+        });
+      }, part.map((r) => r.id)),
+    );
+  };
 
   // Executive summary with priority pie
   add('summary', (s) => {
@@ -113,11 +218,11 @@ export async function auditPptBlob(input: PptInput): Promise<Blob> {
     const total = defects.length;
     const [health, hColor] = p1.length ? ['Needs urgent attention', C.P1] : p2.length ? ['Needs improvement', C.P2] : ['Good', C.P3];
     const cards: [string, number, string, string][] = [
-      ['Total issues', total, '4F46E5', 'EEF2FF'],
+      ['Total issues', total, '0B3C61', 'E8F2FA'],
       ['P1 Critical', p1.length, 'DC2626', 'FEF2F2'],
       ['P2 Important', p2.length, 'D97706', 'FFFBEB'],
       ['P3 Minor', p3.length, '16A34A', 'F0FDF4'],
-      ...(input.ran.suggestions ? ([['Suggestions', sugg.length, '7C3AED', 'F5F3FF']] as [string, number, string, string][]) : []),
+      ...(input.ran.suggestions ? ([['Suggestions', sugg.length, '3B9AD0', 'EAF5FC']] as [string, number, string, string][]) : []),
     ];
     const cw = (6.3 - (cards.length - 1) * 0.15) / cards.length;
     cards.forEach(([label, n, col, bg], i) => {
@@ -253,6 +358,8 @@ export async function auditPptBlob(input: PptInput): Promise<Blob> {
     else add('table', (s) => { header(s, 'Suggestions'); s.addText('No suggestions were found by the automated checks.', { x: 0.6, y: 1.4, w: 11, h: 0.6, fontFace: FONT, fontSize: 16 }); }, ['sugg']);
   }
 
+  if (input.a11y) a11ySection();
+
   // Page speed
   if (speedPages.length) {
     divider('speed', 'Page speed', speedPages.length, 'Google PageSpeed Insights (Lighthouse) results for Mobile and Desktop.', '0284C7');
@@ -292,6 +399,7 @@ export async function auditPptBlob(input: PptInput): Promise<Blob> {
       p2.length && `Then fix the ${p2.length} P2 important issue(s) – usability, accessibility and mobile experience.`,
       p3.length && `Plan the ${p3.length} P3 minor issue(s) in the next maintenance cycle.`,
       input.ran.suggestions && sugg.length && `Review the ${sugg.length} suggestion(s) to improve engagement and conversions.`,
+      input.a11y && a11yRows.length && `Fix the ${a11yRows.length} accessibility issue(s) to meet WCAG Level A and AA.`,
       speedPages.length && 'Work on the page speed improvements, starting with pages scoring below 50 on Mobile.',
       'Re-run the audit after the fixes to confirm everything is resolved.',
     ].filter(Boolean) as string[];
@@ -308,7 +416,7 @@ export async function auditPptBlob(input: PptInput): Promise<Blob> {
   }, ['next']);
 
   // Full-size screenshot slides (appendix), each with a Back link
-  const issueRows = input.rows.filter((r) => (r.kind === 'defect' ? input.ran.defects : input.ran.suggestions));
+  const issueRows = input.rows.filter((r) => (r.kind === 'defect' ? input.ran.defects : r.kind === 'a11y' ? !!input.a11y : input.ran.suggestions));
   for (const r of issueRows)
     for (const sh of r.shots)
       add('shot', (s) => {
