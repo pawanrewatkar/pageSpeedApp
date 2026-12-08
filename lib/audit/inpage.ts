@@ -218,6 +218,24 @@ export const VISIBLE_LINKS = String.raw`(() => {
   return [...document.querySelectorAll("a[href]:not([data-qa-v])")].filter((a) => { if (!vis(a)) return false; const r = a.getBoundingClientRect(); return r.top < vh && r.bottom > 0 && r.left < vw && r.right > 0; }).length;
 })()`;
 
+/** Passive, read-only security signals from the loaded page (no payloads are sent). */
+export const SECURITY_CHECKS = String.raw`(() => {
+  ${HELPERS}
+  const https = location.protocol === 'https:';
+  // Mixed content: insecure sub-resources on a secure page.
+  const mixed = [];
+  if (https) for (const el of document.querySelectorAll('[src],[href]')) {
+    const u = el.getAttribute('src') || (el.tagName === 'LINK' ? el.getAttribute('href') : '');
+    if (/^http:\/\//i.test(u || '')) { mixed.push(u.slice(0, 120)); if (mixed.length >= 5) break; }
+  }
+  // Password field served without HTTPS.
+  const insecurePw = !https && !!document.querySelector('input[type=password]');
+  // target=_blank links without rel=noopener (tab-nabbing).
+  let unsafeBlank = 0;
+  for (const a of document.querySelectorAll('a[target=_blank]')) if (!/noopener|noreferrer/i.test(a.getAttribute('rel') || '')) unsafeBlank++;
+  return { https, mixed, insecurePw, unsafeBlank, host: location.hostname };
+})()`;
+
 /** Lists testable forms (contact / newsletter). */
 export const FIND_FORMS = String.raw`(() => {
   ${HELPERS}
@@ -231,7 +249,10 @@ export const FIND_FORMS = String.raw`(() => {
     const captcha = !!f.querySelector('iframe[src*=recaptcha], iframe[src*=hcaptcha], .g-recaptcha, .h-captcha, .cf-turnstile, [data-sitekey]');
     const textarea = !!f.querySelector('textarea');
     const named = f.closest('section,div')?.querySelector('h2,h3,h4');
-    forms.push({ index: i, kind: textarea ? 'contact' : 'newsletter', captcha, section: section(f), title: named ? named.innerText.trim().slice(0, 50) : '' });
+    const phone = !!f.querySelector('input[type=tel], input[name*=phone i], input[name*=mobile i], input[name*=tel i]');
+    const action = (f.getAttribute('action') || location.href);
+    const insecureAction = /^http:\/\//i.test(action) && !/^http:\/\/localhost/i.test(action);
+    forms.push({ index: i, kind: textarea ? 'contact' : 'newsletter', captcha, phone, insecureAction, section: section(f), title: named ? named.innerText.trim().slice(0, 50) : '' });
   });
   return forms;
 })()`;
@@ -262,9 +283,10 @@ export const FILL_FORM = String.raw`((a) => {
     if (type === 'checkbox') { if (el.required || /consent|agree|terms|accept|privacy/.test(nm)) el.checked = true; continue; }
     if (type === 'radio') { if (!f.querySelector('input[type=radio][name="' + el.name + '"]:checked')) el.checked = true; continue; }
     if (el.tagName === 'SELECT') { if (el.options.length > 1) { el.selectedIndex = 1; el.dispatchEvent(new Event('change', { bubbles: true })); } continue; }
+    const isTel = type === 'tel' || /phone|mobile|tel/.test(nm);
     let v = 'Test';
     if (type === 'email' || /email/.test(nm)) v = a.invalidEmail ? 'abc@' : a.values.email;
-    else if (type === 'tel' || /phone|mobile|tel/.test(nm)) v = a.values.phone;
+    else if (isTel) v = a.invalidPhone ? 'abcde' : a.values.phone;
     else if (el.tagName === 'TEXTAREA' || /message|comment|body|enquiry|inquiry/.test(nm)) v = a.values.message;
     else if (/first/.test(nm)) v = a.values.name.split(' ')[0];
     else if (/last|surname/.test(nm)) v = a.values.name.split(' ').slice(1).join(' ') || 'Tester';
@@ -272,6 +294,10 @@ export const FILL_FORM = String.raw`((a) => {
     else if (type === 'number') v = '1';
     else if (type === 'date') v = '2030-01-01';
     else if (type === 'url') v = 'https://example.com';
+    // Negative / edge-case overrides (text-like fields only; email handled above).
+    const textLike = ['text', 'tel', 'url', 'search', ''].includes(type) || el.tagName === 'TEXTAREA' || /email/.test(nm);
+    if (a.whitespace && textLike) v = '     ';
+    else if (a.tooLong && textLike) v = (type === 'email' || /email/.test(nm)) ? 'a'.repeat(250) + '@example.com' : 'Lorem ipsum '.repeat(40);
     set(el, v);
   }
   return true;

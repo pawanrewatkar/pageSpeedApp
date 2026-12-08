@@ -138,7 +138,51 @@ const T: Record<string, Tpl> = {
   },
   'form-captcha': {
     kind: 'defect', type: 'Functional', priority: 'P3', module: (i) => `${i.data.formName}`,
-    text: (i, p) => `The ${i.data.formName} on the ${p} page is protected by CAPTCHA / bot verification, so it could not be submitted automatically. Not tested automatically – please test this form manually.`,
+    text: (i, p) => `The ${i.data.formName} on the ${p} page is protected by CAPTCHA / bot verification, so it could not be submitted automatically. To test the full submission, point the audit at a staging URL where CAPTCHA is disabled (Form details → “Staging URL”), or test this form manually.`,
+  },
+  'form-whitespace-accepted': {
+    kind: 'defect', type: 'Functional', priority: 'P2', module: (i) => `${i.data.formName}`,
+    text: (i, p) => `On the ${p} page, the ${i.data.formName} can be submitted with only spaces in the required fields, and a success message is shown. Whitespace-only input lets through blank / junk submissions. Fields should be trimmed and validated as empty.`,
+  },
+  'form-phone-accepted': {
+    kind: 'defect', type: 'Functional', priority: 'P3', module: (i) => `${i.data.formName}`,
+    text: (i, p) => `On the ${p} page, the ${i.data.formName} accepts letters (“abcde”) in the phone number field and submits successfully. The phone field should accept only valid digits / phone formats.`,
+  },
+  'form-nolimit': {
+    kind: 'defect', type: 'Functional', priority: 'P3', module: (i) => `${i.data.formName}`,
+    text: (i, p) => `On the ${p} page, the ${i.data.formName} accepts a very long input (hundreds of characters) with no maximum-length validation. Add a sensible maximum length to prevent oversized or abusive submissions.`,
+  },
+  'form-insecure': {
+    kind: 'defect', type: 'Functional', priority: 'P1', module: (i) => `${i.data.formName}`,
+    text: (i, p) => `On the ${p} page, the ${i.data.formName} submits its data over an insecure HTTP connection, so the information users enter can be read by others on the network. The form should post over HTTPS.`,
+  },
+  'sec-https': {
+    kind: 'defect', type: 'Functional', priority: 'P1', module: () => 'Security (HTTPS)',
+    text: (_i, p) => `The ${p} page is served over an insecure HTTP connection, not HTTPS. Data sent to and from the site is not encrypted, browsers mark the site “Not secure”, and it hurts trust and SEO. Install an SSL certificate and redirect all traffic to HTTPS.`,
+  },
+  'sec-password-http': {
+    kind: 'defect', type: 'Functional', priority: 'P1', module: () => 'Security (Login)',
+    text: (_i, p) => `The ${p} page contains a password field but is not served over HTTPS. Passwords entered here can be intercepted. Serve any page with a password field over HTTPS.`,
+  },
+  'sec-mixed': {
+    kind: 'defect', type: 'Functional', priority: 'P2', module: () => 'Security (Mixed content)',
+    text: (i, p) => `The ${p} page is loaded over HTTPS but includes ${i.data.count} insecure HTTP resource(s) (for example ${i.data.example}). Browsers may block these or show a “Not fully secure” warning. Load all resources over HTTPS.`,
+  },
+  'sec-headers': {
+    kind: 'defect', type: 'Functional', priority: 'P2', module: () => 'Security (HTTP headers)',
+    text: (i, p) => `The ${p} page is missing ${i.data.count} recommended security header(s): ${i.data.list}. These headers protect against clickjacking, content-type attacks and data leakage. Add them in the server / hosting configuration.`,
+  },
+  'sec-cookie': {
+    kind: 'defect', type: 'Functional', priority: 'P3', module: () => 'Security (Cookies)',
+    text: (i, p) => `On the ${p} page, ${i.data.count} cookie(s) (for example “${i.data.example}”) are set without the full Secure, HttpOnly and SameSite protections. This increases the risk of cookie theft or cross-site attacks. Set these flags on cookies.`,
+  },
+  'sec-tabnabbing': {
+    kind: 'defect', type: 'Functional', priority: 'P3', module: () => 'Security (External links)',
+    text: (i, p) => `On the ${p} page, ${i.data.count} link(s) open in a new tab (target="_blank") without rel="noopener". The opened page can then control the original tab (“tab-nabbing”). Add rel="noopener noreferrer" to these links.`,
+  },
+  'sec-info': {
+    kind: 'defect', type: 'Functional', priority: 'P3', module: () => 'Security (Information disclosure)',
+    text: (i, p) => `The ${p} page's server reveals software version details in its response headers (${i.data.list}). This helps attackers find known vulnerabilities. Hide or remove version information from server headers.`,
   },
   'font-inconsistent': {
     kind: 'defect', type: 'UI', priority: 'P3', module: () => 'Typography',

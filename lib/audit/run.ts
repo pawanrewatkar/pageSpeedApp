@@ -6,7 +6,7 @@ import { launchBrowser } from './browser';
 import { describe, type RawIssue } from './describe';
 import fs from 'node:fs';
 import path from 'node:path';
-import { AUTO_SCROLL, CLOSE_POPUPS, FILL_FORM, FIND_FORMS, FORM_STATE, HIGHLIGHT, ICON_TARGETS, MENU_PROBE, PAGE_CHECKS, POPUP_CHECK, POPUP_MARK, VISIBLE_LINKS } from './inpage';
+import { AUTO_SCROLL, CLOSE_POPUPS, FILL_FORM, FIND_FORMS, FORM_STATE, HIGHLIGHT, ICON_TARGETS, MENU_PROBE, PAGE_CHECKS, POPUP_CHECK, POPUP_MARK, SECURITY_CHECKS, VISIBLE_LINKS } from './inpage';
 import { AUDIT_DEVICES, type AuditCallResult, type AuditFinding, type AuditRequest } from './types';
 
 const MAX_SHOTS = 8;
@@ -99,6 +99,39 @@ async function checkLinks(links: { href: string; ref: string; label: string; sec
   return out.slice(0, 10);
 }
 
+/** Passive, non-intrusive security checks: response headers, HTTPS, cookies, mixed content. No payloads sent. */
+async function checkSecurity(page: Page, res: import('playwright-core').Response | null | undefined): Promise<RawIssue[]> {
+  const out: RawIssue[] = [];
+  const s = await ev<{ https: boolean; mixed: string[]; insecurePw: boolean; unsafeBlank: number; host: string }>(page, SECURITY_CHECKS).catch(() => null);
+  if (!s) return out;
+  if (!s.https) out.push({ check: 'sec-https', ref: null, label: '', section: 'page', data: {} });
+  if (s.insecurePw) out.push({ check: 'sec-password-http', ref: null, label: '', section: 'page', data: {} });
+  if (s.mixed.length) out.push({ check: 'sec-mixed', ref: null, label: '', section: 'page', data: { count: s.mixed.length, example: s.mixed[0] } });
+  if (s.unsafeBlank >= 3) out.push({ check: 'sec-tabnabbing', ref: null, label: '', section: 'page', data: { count: s.unsafeBlank } });
+
+  const h = res ? res.headers() : {};
+  if (s.https) {
+    const missing: string[] = [];
+    const csp = h['content-security-policy'];
+    if (!csp) missing.push('Content-Security-Policy');
+    if (!h['strict-transport-security']) missing.push('Strict-Transport-Security (HSTS)');
+    if (!h['x-content-type-options']) missing.push('X-Content-Type-Options');
+    if (!h['x-frame-options'] && !/frame-ancestors/i.test(csp || '')) missing.push('X-Frame-Options / frame-ancestors');
+    if (!h['referrer-policy']) missing.push('Referrer-Policy');
+    if (missing.length) out.push({ check: 'sec-headers', ref: null, label: '', section: 'page', data: { count: missing.length, list: missing.join(', ') } });
+  }
+  // Version disclosure in response headers.
+  const leaks = ['server', 'x-powered-by', 'x-aspnet-version', 'x-generator'].map((k) => (h[k] ? `${k}: ${h[k]}` : '')).filter((v) => v && /[0-9]/.test(v));
+  if (leaks.length) out.push({ check: 'sec-info', ref: null, label: '', section: 'page', data: { list: leaks.join('; ').slice(0, 160) } });
+
+  try {
+    const cookies = await page.context().cookies();
+    const weak = cookies.filter((c) => !c.secure || !c.httpOnly || !c.sameSite || c.sameSite === 'None');
+    if (s.https && weak.length) out.push({ check: 'sec-cookie', ref: null, label: '', section: 'page', data: { count: weak.length, example: weak[0].name } });
+  } catch {}
+  return out;
+}
+
 async function checkMenu(page: Page): Promise<RawIssue[]> {
   const probe = await ev<{ ref: string | null; links: number }>(page, MENU_PROBE);
   if (!probe.ref) return [];
@@ -166,6 +199,8 @@ async function pagePhase(browser: Browser, req: AuditRequest, deadline: number):
   if (req.options.functional) {
     if (req.checkLinks) raw.push(...(await checkLinks(r.links, deadline)));
     for (const message of [...new Set(errors)].slice(0, 2)) raw.push({ check: 'js-error', ref: null, label: '', section: 'page', data: { message, href: message } });
+    // Passive security checks (once per page, on the same pass as links).
+    if (req.checkLinks) raw.push(...(await checkSecurity(page, res).catch(() => [])));
   }
 
   // Screenshots: most important first, within the time budget.
@@ -288,8 +323,8 @@ interface FormState {
 const SUCCESS_RE = /thank|success|subscribed|received|been sent|in touch|signed up|welcome/i;
 const ERROR_RE = /error|went wrong|failed|try again|invalid|required|can.t be blank|cannot be blank|please (enter|fill|provide)|not valid/i;
 
-async function attempt(page: Page, req: AuditRequest, index: number, mode: { empty?: boolean; invalidEmail?: boolean }) {
-  await load(page, req.url);
+async function attempt(page: Page, req: AuditRequest, index: number, mode: { empty?: boolean; invalidEmail?: boolean; invalidPhone?: boolean; whitespace?: boolean; tooLong?: boolean }) {
+  await load(page, req.formUrl || req.url);
   const before = await ev<FormState>(page, FORM_STATE, index);
   await ev(page, FILL_FORM, { index, values: req.form, ...mode });
   const form = page.locator('form').nth(index);
@@ -315,19 +350,22 @@ async function attempt(page: Page, req: AuditRequest, index: number, mode: { emp
 async function formsPhase(browser: Browser, req: AuditRequest, deadline: number): Promise<AuditCallResult> {
   const page = await openPage(browser, req);
   try {
-    await load(page, req.url);
+    await load(page, req.formUrl || req.url);
   } catch {
     return { findings: [] };
   }
   if (await isBlocked(page)) return { findings: [], error: BLOCKED };
-  const forms = await ev<{ index: number; kind: string; captcha: boolean; section: string; title: string }[]>(page, FIND_FORMS);
+  const forms = await ev<{ index: number; kind: string; captcha: boolean; phone: boolean; insecureAction: boolean; section: string; title: string }[]>(page, FIND_FORMS);
   const raw: { issue: RawIssue; shot?: string }[] = [];
   for (const f of forms.slice(0, 2)) {
     if (Date.now() > deadline - 15_000) break;
     const formName = f.kind === 'newsletter' ? `newsletter subscription form${f.section === 'footer' ? ' in the footer' : ''}` : `${f.title ? `“${f.title}” ` : ''}contact form`;
     const issue = (check: string, data: RawIssue['data'] = {}): RawIssue => ({ check, ref: null, label: '', section: f.section, data: { formName, ...data } });
     const add = async (i: RawIssue, ref: string | null) => raw.push({ issue: i, shot: await snap(page, ref) });
-    if (f.captcha) {
+    if (f.insecureAction) await add(issue('form-insecure'), null);
+    // CAPTCHA-protected forms can only be fully submitted when the user points testing at a
+    // staging URL (or test key) where CAPTCHA is off; otherwise we report, never bypass.
+    if (f.captcha && !req.formUrl) {
       await add(issue('form-captcha'), null);
       continue;
     }
@@ -339,6 +377,22 @@ async function formsPhase(browser: Browser, req: AuditRequest, deadline: number)
       const bad = await attempt(page, req, f.index, { invalidEmail: true });
       if (bad.success) await add(issue('form-invalid-email', { accepted: true }), bad.after.formRef);
       else if (!bad.blocked && !bad.error) await add(issue('form-invalid-email'), bad.after.formRef);
+
+      // Negative / edge cases (run while time allows).
+      if (Date.now() < deadline - 22_000) {
+        const ws = await attempt(page, req, f.index, { whitespace: true });
+        if (ws.success) await add(issue('form-whitespace-accepted'), ws.after.formRef);
+      }
+      if (f.phone && Date.now() < deadline - 18_000) {
+        const ph = await attempt(page, req, f.index, { invalidPhone: true });
+        if (ph.success) await add(issue('form-phone-accepted'), ph.after.formRef);
+      }
+      if (Date.now() < deadline - 15_000) {
+        const long = await attempt(page, req, f.index, { tooLong: true });
+        if (long.error && /too long|maximum|max |exceed|limit/i.test(long.error)) {
+          /* good: length is validated */
+        } else if (long.success) await add(issue('form-nolimit'), long.after.formRef);
+      }
 
       if (Date.now() > deadline - 10_000) continue;
       const real = await attempt(page, req, f.index, {});

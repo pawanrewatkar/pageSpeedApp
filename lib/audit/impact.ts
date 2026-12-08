@@ -43,6 +43,17 @@ const I: Record<string, [impact: string, fix: string]> = {
   'no-related': ['Missed cross-selling opportunity.', 'Add a “You May Also Like” section on product pages.'],
   'atc-fold': ['Mobile buyers must scroll to find Add to Cart, lowering conversions.', 'Add a sticky Add to Cart bar on mobile or move the button higher.'],
   'atc-beside': ['Wasted space and a less clear buying area.', 'Place the Add to Cart button beside the quantity box.'],
+  'form-whitespace-accepted': ['Blank and junk enquiries reach the business inbox.', 'Trim input and validate required fields as empty.'],
+  'form-phone-accepted': ['Invalid phone numbers are collected, so staff cannot call customers back.', 'Validate the phone field to accept only digits / valid phone formats.'],
+  'form-nolimit': ['Oversized or abusive submissions can be sent through the form.', 'Add a sensible maximum length to each field.'],
+  'form-insecure': ['Data users enter can be read by others on the network.', 'Submit the form over HTTPS.'],
+  'sec-https': ['Traffic is unencrypted, the browser shows “Not secure”, and trust and SEO suffer.', 'Install an SSL certificate and redirect all traffic to HTTPS.'],
+  'sec-password-http': ['Passwords can be intercepted in transit.', 'Serve any page with a password field over HTTPS.'],
+  'sec-mixed': ['Insecure resources may be blocked and break the page, or weaken security.', 'Load every resource over HTTPS.'],
+  'sec-headers': ['Missing headers leave the site open to clickjacking, MIME attacks and data leakage.', 'Add the recommended security headers in the server configuration.'],
+  'sec-cookie': ['Cookies are more exposed to theft and cross-site attacks.', 'Set Secure, HttpOnly and SameSite on cookies.'],
+  'sec-tabnabbing': ['A linked page can hijack the original tab.', 'Add rel="noopener noreferrer" to target="_blank" links.'],
+  'sec-info': ['Version details help attackers find known exploits.', 'Remove version information from server response headers.'],
 };
 
 export function impactOf(check: string): { impact: string; fix: string } {

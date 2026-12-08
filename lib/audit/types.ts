@@ -57,6 +57,8 @@ export interface AuditRequest {
   options: AuditOptions;
   form: FormValues;
   checkLinks: boolean;
+  /** Optional staging URL where CAPTCHA is off, so protected forms can be submitted legitimately. */
+  formUrl?: string;
 }
 
 export interface AuditFinding {

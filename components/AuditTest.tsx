@@ -114,6 +114,7 @@ export default function AuditTest() {
   const [showAll, setShowAll] = useState(false);
   const [filter, setFilter] = useState('');
   const [manual, setManual] = useState(false);
+  const [stagingUrl, setStagingUrl] = useState("");
   const [form, setForm] = useState<FormValues>({ name: '', email: '', phone: '', message: '' });
   const [finding, setFinding] = useState(false);
   const [source, setSource] = useState<'main' | 'sitemap'>('main');
@@ -250,7 +251,7 @@ export default function AuditTest() {
     for (const p of list) {
       const isHome = p.pageType === 'homepage' || p.url === homepage;
       devs.forEach((device, i) => tasks.push({ url: p.url, pageName: p.name, isHome, device, phase: 'page', options, form: formValues(), checkLinks: i === 0 }));
-      if (options.functional) tasks.push({ url: p.url, pageName: p.name, isHome, device: devs[0], phase: 'forms', options, form: formValues(), checkLinks: false });
+      if (options.functional) tasks.push({ url: p.url, pageName: p.name, isHome, device: devs[0], phase: 'forms', options, form: formValues(), checkLinks: false, formUrl: stagingUrl.trim() || undefined });
     }
     const findings: AuditFinding[] = [];
     const metas: PageMeta[] = [];
@@ -465,7 +466,11 @@ export default function AuditTest() {
                     ))}
                   </div>
                 )}
-                <p className="mt-2 text-xs text-amber-700">⚠ Forms are really submitted to test the success message – the website owner will receive these test entries. Pop-ups are closed automatically.</p>
+                <div className="mt-3">
+                  <Input placeholder="Staging URL (optional) – a copy of this page where CAPTCHA is off, so protected forms can be fully submitted" value={stagingUrl} onChange={(e) => setStagingUrl(e.target.value)} disabled={running} />
+                  <p className="mt-1 text-[11px] text-slate-500">CAPTCHA-protected forms are never bypassed. To test their full submission, enter a staging URL where CAPTCHA is disabled.</p>
+                </div>
+                <p className="mt-2 text-xs text-amber-700">⚠ Forms are really submitted to test the success message – the website owner will receive these test entries. Pop-ups are closed automatically. Functional audit also runs non-intrusive security checks (HTTPS, headers, cookies, mixed content).</p>
               </div>
             )}
 
