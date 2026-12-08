@@ -168,7 +168,7 @@ export default function AuditTest() {
     try {
       const speed = await getSpeed();
       setPptBusy('Creating Excel…');
-      downloadBlob(await auditExcelBlob(rows, homepage, ran, speed), `website-audit-${new URL(homepage).hostname}.xlsx`);
+      downloadBlob(await auditExcelBlob(rows, homepage, { ...ran, a11y: hasA11y }, speed), `website-audit-${new URL(homepage).hostname}.xlsx`);
     } catch (e) {
       setError(`The Excel could not be created: ${(e as Error).message}`);
     } finally {
@@ -184,7 +184,7 @@ export default function AuditTest() {
       const { auditPptBlob } = await import('@/lib/audit/ppt');
       // Company logo from /public/brand (optional; a text badge is used if the file is missing).
       const logo = await fetch('/brand/arista-logo.png').then((r) => (r.ok ? r.blob() : null)).then((b) => (b ? new Promise<string>((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result as string); fr.readAsDataURL(b); }) : undefined)).catch(() => undefined);
-      const blob = await auditPptBlob({ site: homepage, rows, devices: audited.devices, pages: audited.pages, ran, speed, date: new Date(), a11y: includeA11y && !!ran.a11y, logo });
+      const blob = await auditPptBlob({ site: homepage, rows, devices: audited.devices, pages: audited.pages, ran, speed, date: new Date(), a11y: includeA11y && hasA11y, logo });
       downloadBlob(blob, `website-health-report-${new URL(homepage).hostname}.pptx`);
     } catch (e) {
       setError(`The PPT could not be created: ${(e as Error).message}`);
@@ -332,6 +332,8 @@ export default function AuditTest() {
 
   const shown = useMemo(() => (rows || []).filter((r) => r.kind === tab), [rows, tab]);
   const count = (k: string, p?: string) => (rows || []).filter((r) => r.kind === k && (!p || r.priority === p)).length;
+  // Some accessibility issues (contrast, tap targets, alt text) come from the UI audit, so show the Accessibility tab whenever any exist.
+  const hasA11y = !!ran.a11y || count('a11y') > 0;
 
   return (
     <div className="space-y-6">
@@ -594,7 +596,7 @@ export default function AuditTest() {
                 {[
                   ran.defects && `${count('defect')} defects (P1: ${count('defect', 'P1')}, P2: ${count('defect', 'P2')}, P3: ${count('defect', 'P3')})`,
                   ran.suggestions && `${count('suggestion')} suggestions`,
-                  ran.a11y && `${count('a11y')} accessibility issues`,
+                  hasA11y && `${count('a11y')} accessibility issues`,
                 ]
                   .filter(Boolean)
                   .join(' · ')}
@@ -615,7 +617,7 @@ export default function AuditTest() {
               <input type="checkbox" className="accent-sky-600" checked={includeSpeed} onChange={() => setIncludeSpeed(!includeSpeed)} disabled={!!pptBusy} />
               <Gauge className="h-4 w-4 text-sky-600" /> Include Page Speed
             </label>
-            {ran.a11y && (
+            {hasA11y && (
               <label
                 className={cn(
                   'inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border px-4 text-sm font-semibold shadow-sm transition',
@@ -649,7 +651,7 @@ export default function AuditTest() {
             </div>
           )}
           <div className="mt-4 flex gap-2 border-b border-slate-200">
-            {(['defect', 'suggestion', 'a11y'] as const).filter((k) => (k === 'defect' ? ran.defects : k === 'a11y' ? !!ran.a11y : ran.suggestions)).map((k) => (
+            {(['defect', 'suggestion', 'a11y'] as const).filter((k) => (k === 'defect' ? ran.defects : k === 'a11y' ? hasA11y : ran.suggestions)).map((k) => (
               <button key={k} type="button" onClick={() => setTab(k)} className={cn('-mb-px border-b-2 px-3 py-2 text-sm font-semibold', tab === k ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500')}>
                 {k === 'defect' ? `Functional & UI (${count('defect')})` : k === 'a11y' ? `Accessibility (${count('a11y')})` : `Suggestions (${count('suggestion')})`}
               </button>

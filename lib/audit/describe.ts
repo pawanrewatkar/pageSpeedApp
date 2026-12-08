@@ -1,4 +1,4 @@
-import type { AuditFinding, AuditPriority } from './types';
+import type { A11yInfo, AuditFinding, AuditPriority } from './types';
 
 export interface RawIssue {
   check: string;
@@ -14,6 +14,8 @@ type Tpl = {
   priority: AuditPriority | ((i: RawIssue) => AuditPriority);
   module: (i: RawIssue, page: string) => string;
   text: (i: RawIssue, page: string) => string;
+  /** WCAG details – present only for accessibility checks (kind 'a11y'). */
+  a11y?: (i: RawIssue) => A11yInfo;
 };
 
 const where = (s: string) => (s === 'header' ? 'header section' : s === 'footer' ? 'footer section' : s === 'navigation' ? 'navigation menu' : 'page');
@@ -30,8 +32,14 @@ const T: Record<string, Tpl> = {
     text: (i, p) => `On the ${p} page, ${i.data.count === 1 ? 'an image does' : `${i.data.count} images do`} not load and appear broken or empty. Broken images make the page look incomplete and reduce users’ trust in the website. All images should load correctly.`,
   },
   'no-alt': {
-    kind: 'defect', type: 'UI', priority: 'P3', module: () => 'Images (Accessibility)',
+    kind: 'a11y', type: 'UI', priority: 'P3', module: () => 'Image missing alt text',
     text: (i, p) => `On the ${p} page, ${i.data.count} image(s) do not have alternative (alt) text. Screen-reader users cannot understand what these images show, and search engines cannot read them. Each meaningful image should have a short description in its alt text.`,
+    a11y: (i) => ({
+      criterion: '1.1.1', level: 'A', element: 'Images without an alt attribute',
+      standard: 'All meaningful non-text content (images) must have a text alternative via the alt attribute (WCAG 1.1.1, Level A).',
+      current: `${i.data.count} image(s) have no alt text.`,
+      fix: 'Add concise, descriptive alt text to each meaningful image; use alt="" for purely decorative images.',
+    }),
   },
   'stretched-img': {
     kind: 'defect', type: 'UI', priority: 'P2', module: () => 'Images',
@@ -42,8 +50,14 @@ const T: Record<string, Tpl> = {
     text: (i, p) => `On the ${p} page, ${i.data.count === 1 ? 'an image is' : `${i.data.count} images are`} displayed larger than their actual resolution (for example ${i.data.natural}px wide image shown at ${i.data.shown}px), so they may look blurry. Higher-resolution images should be used for a sharp, high-quality look.`,
   },
   contrast: {
-    kind: 'defect', type: 'UI', priority: (i) => (Number(i.data.ratio) < 3 ? 'P1' : 'P2'), module: (i) => (i.data.area === 'button' ? 'Buttons' : i.data.area === 'footer' ? 'Footer' : i.data.area === 'header' ? 'Header' : 'Page content'),
+    kind: 'a11y', type: 'UI', priority: (i) => (Number(i.data.ratio) < 3 ? 'P1' : 'P2'), module: () => 'Low text / background contrast',
     text: (i, p) => `On the ${p} page, the colour contrast between the text and the background in ${areaName(i.data.area)}${i.label ? ` (for example ${q(i.label)})` : ''} does not meet accessibility standards (contrast ratio ${i.data.ratio}:1, minimum required 4.5:1). This makes the text difficult to read for users with low vision or when viewed on screens with poor visibility, resulting in a poor accessibility experience.`,
+    a11y: (i) => ({
+      criterion: '1.4.3', level: 'AA', element: i.label ? `For example ${q(i.label)}` : areaName(i.data.area),
+      standard: 'Text (and images of text) must have a contrast ratio of at least 4.5:1 against its background, or 3:1 for large text (WCAG 1.4.3, Level AA).',
+      current: `Contrast ratio ${i.data.ratio}:1 in ${areaName(i.data.area)} — below the 4.5:1 minimum.`,
+      fix: 'Darken the text or lighten the background (or vice versa) so the contrast ratio is at least 4.5:1.',
+    }),
   },
   'no-h1': {
     kind: 'defect', type: 'UI', priority: 'P2', module: () => 'Heading structure',
@@ -82,8 +96,14 @@ const T: Record<string, Tpl> = {
     text: (i, p) => `On the ${p} page, some text is smaller than 12px${i.label ? ` (for example ${q(i.label)})` : ''}, which is hard to read on small screens. Text should be at least 12–14px on mobile devices for comfortable reading.`,
   },
   'tap-small': {
-    kind: 'defect', type: 'UI', priority: 'P2', module: () => 'Buttons & Links',
+    kind: 'a11y', type: 'UI', priority: 'P2', module: () => 'Touch target too small',
     text: (i, p) => `On the ${p} page, ${i.data.count} buttons or links are too small to tap easily on touch screens (smaller than 24×24px${i.label ? `, for example ${q(i.label)}` : ''}). Users may tap the wrong item. Touch targets should be large enough with enough spacing between them.`,
+    a11y: (i) => ({
+      criterion: '2.5.8', level: 'AA', element: i.label ? `For example ${q(i.label)}` : 'Buttons / links',
+      standard: 'Touch targets must be at least 24×24 CSS pixels, or have sufficient spacing from adjacent targets (WCAG 2.5.8, Level AA).',
+      current: `${i.data.count} button(s)/link(s) are smaller than 24×24px.`,
+      fix: 'Increase the tap area to at least 24×24px (ideally 44×44px) and add spacing between adjacent targets.',
+    }),
   },
   'fixed-overlap': {
     kind: 'defect', type: 'UI', priority: 'P1', module: () => 'Footer',
@@ -269,5 +289,6 @@ export function describe(i: RawIssue, ctx: { pageUrl: string; pageName: string; 
     pageUrl: ctx.pageUrl,
     pageName: ctx.pageName,
     device: ctx.device,
+    ...(t.a11y ? { a11y: t.a11y(i) } : {}),
   };
 }
